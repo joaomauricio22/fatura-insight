@@ -198,21 +198,58 @@ def misturar_cor(cor_hex: str, intensidade: float) -> str:
     return f"#{misturar(vermelho):02x}{misturar(verde):02x}{misturar(azul):02x}"
 
 
-def cores_barra(cor_hex: str, percentual: float) -> tuple[str, str]:
-    """Devolve os tons claro e forte usados no degradê proporcional ao valor."""
-    base = misturar_cor(cor_hex, 1)
-    vermelho = int(base[1:3], 16)
-    verde = int(base[3:5], 16)
-    azul = int(base[5:7], 16)
-    luminancia = (0.299 * vermelho + 0.587 * verde + 0.114 * azul) / 255
-    if luminancia > 0.85:
-        base = (
-            f"#{round(vermelho * 0.55):02x}"
-            f"{round(verde * 0.55):02x}"
-            f"{round(azul * 0.55):02x}"
-        )
+def _luminancia_relativa(cor_hex: str) -> float:
+    cor = misturar_cor(cor_hex, 1)
 
+    def canal(valor: int) -> float:
+        s = valor / 255
+        return s / 12.92 if s <= 0.04045 else ((s + 0.055) / 1.055) ** 2.4
+
+    vermelho = canal(int(cor[1:3], 16))
+    verde = canal(int(cor[3:5], 16))
+    azul = canal(int(cor[5:7], 16))
+    return 0.2126 * vermelho + 0.7152 * verde + 0.0722 * azul
+
+
+def contraste_cores(cor_a: str, cor_b: str) -> float:
+    """Contraste WCAG entre duas cores hexadecimais."""
+    luminancia_a = _luminancia_relativa(cor_a)
+    luminancia_b = _luminancia_relativa(cor_b)
+    maior = max(luminancia_a, luminancia_b)
+    menor = min(luminancia_a, luminancia_b)
+    return (maior + 0.05) / (menor + 0.05)
+
+
+def _escurecer_cor(cor_hex: str, fator: float = 0.90) -> str:
+    cor = misturar_cor(cor_hex, 1)
+    canais = [int(cor[indice : indice + 2], 16) for indice in (1, 3, 5)]
+    return "#" + "".join(f"{int(canal * fator):02x}" for canal in canais)
+
+
+def cores_barra(cor_hex: str, percentual: float) -> tuple[str, str]:
+    """Devolve tons claros/fortes com contraste mínimo sobre a trilha."""
+    base = misturar_cor(cor_hex, 1)
+    trilha = "#eef2f7"
     proporcao = max(0.0, min(100.0, float(percentual))) / 100
-    inicio = misturar_cor(base, 0.20 + 0.20 * proporcao)
-    fim = misturar_cor(base, 0.55 + 0.45 * proporcao)
+
+    for _ in range(48):
+        intensidade_fim = 0.55 + 0.45 * proporcao
+        fim = misturar_cor(base, intensidade_fim)
+        if contraste_cores(fim, trilha) < 3.0:
+            base = _escurecer_cor(base)
+            continue
+
+        max_inicio = max(0.21, intensidade_fim - 0.05)
+        intensidade_inicio = min(0.20 + 0.20 * proporcao, max_inicio)
+        inicio = misturar_cor(base, intensidade_inicio)
+        while (
+            contraste_cores(inicio, trilha) < 3.0
+            and intensidade_inicio < max_inicio
+        ):
+            intensidade_inicio = min(max_inicio, intensidade_inicio + 0.05)
+            inicio = misturar_cor(base, intensidade_inicio)
+        if contraste_cores(inicio, trilha) >= 3.0:
+            return inicio, fim
+        base = _escurecer_cor(base)
+
     return inicio, fim

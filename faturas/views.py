@@ -200,7 +200,9 @@ def dashboard(request):
         (f.resultado.total_encargos for f in em_atraso), ZERO
     )
 
-    rateios = Rateio.objects.filter(lancamento__fatura__status="confirmada")
+    rateios = Rateio.objects.filter(
+        lancamento__fatura__status="confirmada"
+    ).exclude(lancamento__tipo="pagamento")
     por_categoria = list(
         rateios.filter(categoria__isnull=False)
         .values("categoria_id", "categoria__nome", "categoria__cor")

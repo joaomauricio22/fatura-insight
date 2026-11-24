@@ -686,7 +686,7 @@ input[type="checkbox"] {
   font-size: 12px;
   line-height: 1.4;
   box-shadow: 0 8px 24px rgba(15, 23, 42, 0.25);
-  pointer-events: auto;
+  pointer-events: none;
   opacity: 0;
   transform: translateY(4px);
   transition: opacity 0.12s ease, transform 0.12s ease;
@@ -695,6 +695,7 @@ input[type="checkbox"] {
 .bar-tooltip.is-visible {
   opacity: 1;
   transform: translateY(0);
+  pointer-events: auto;
 }
 
 /* ------------------------------------------------------------------ juros */

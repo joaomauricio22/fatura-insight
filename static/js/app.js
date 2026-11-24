@@ -116,6 +116,7 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   function scheduleHide() {
+    if (activeLink === document.activeElement) return;
     clearHideTimer();
     hideTimer = window.setTimeout(hide, 120);
   }

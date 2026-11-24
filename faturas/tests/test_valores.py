@@ -3,6 +3,7 @@ from decimal import Decimal
 
 from faturas.domain.valores import (
     cores_barra,
+    contraste_cores,
     formatar_moeda,
     inferir_ano,
     misturar_cor,
@@ -74,3 +75,5 @@ def test_cores_barra_intensidade_proporcional():
     assert fim_alto == "#2563eb"
     assert fim_baixo != fim_alto
     assert cores_barra("#ffffff", 100)[1] != "#ffffff"
+    assert contraste_cores(cores_barra("#cccccc", 0)[0], "#eef2f7") >= 3.0
+    assert contraste_cores(cores_barra("#ffffff", 0)[0], "#eef2f7") >= 3.0

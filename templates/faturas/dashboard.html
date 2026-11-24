@@ -89,7 +89,7 @@
                   </span>
                   <a
                     class="bar-link"
-                    href="{% url 'lancamentos' %}?status=confirmada&amp;categoria={{ item.categoria_id }}"
+                    href="{% url 'lancamentos' %}?status=confirmada&amp;somente_gastos=1&amp;categoria={{ item.categoria_id }}"
                     data-tooltip="{{ item.categoria__nome }} · {{ item.total|brl }} · {{ item.pct|floatformat:1 }}% do maior · {{ item.qtd }} lançamento{{ item.qtd|pluralize }}"
                     aria-label="Ver lançamentos de {{ item.categoria__nome }}: {{ item.total|brl }}"
                   >
@@ -132,7 +132,7 @@
                   </span>
                   <a
                     class="bar-link"
-                    href="{% url 'lancamentos' %}?status=confirmada&amp;pessoa={{ item.pessoa_id }}"
+                    href="{% url 'lancamentos' %}?status=confirmada&amp;somente_gastos=1&amp;pessoa={{ item.pessoa_id }}"
                     data-tooltip="{{ item.pessoa__nome }} · {{ item.total|brl }} · {{ item.pct|floatformat:1 }}% do maior · {{ item.qtd }} lançamento{{ item.qtd|pluralize }}"
                     aria-label="Ver lançamentos de {{ item.pessoa__nome }}: {{ item.total|brl }}"
                   >

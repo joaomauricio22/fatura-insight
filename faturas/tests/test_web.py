@@ -342,8 +342,8 @@ def test_barras_interativas_e_degrade_proporcional(client):
     painel = client.get(reverse("dashboard")).content.decode()
     assert "linear-gradient" in painel
     assert "data-tooltip" in painel
-    assert f"/lancamentos/?status=confirmada&amp;categoria={mercado.pk}" in painel
-    assert f"/lancamentos/?status=confirmada&amp;pessoa={joao.pk}" in painel
+    assert f"/lancamentos/?status=confirmada&amp;somente_gastos=1&amp;categoria={mercado.pk}" in painel
+    assert f"/lancamentos/?status=confirmada&amp;somente_gastos=1&amp;pessoa={joao.pk}" in painel
     assert "width: 33.3%" in painel
     assert "width: 66.7%" in painel
     assert "width: 100.0%" in painel
@@ -354,6 +354,35 @@ def test_barras_interativas_e_degrade_proporcional(client):
     assert f"?fatura={fatura.pk}&amp;somente_gastos=1&amp;categoria={mercado.pk}" in detalhe
     assert f"?fatura={fatura.pk}&amp;somente_gastos=1&amp;pessoa={joao.pk}" in detalhe
     assert "linear-gradient" in detalhe
+
+
+@pytest.mark.django_db
+def test_painel_nao_conta_pagamentos_como_gastos_da_pessoa(client):
+    pessoa = Pessoa.objects.create(nome="João", cor="#2563eb")
+    fatura = Fatura.objects.create(
+        competencia="2026-11",
+        banco_detectado="itau",
+        status="confirmada",
+    )
+    for tipo, valor in (("compra", Decimal("100.00")), ("pagamento", Decimal("-20.00"))):
+        lancamento = Lancamento.objects.create(
+            fatura=fatura,
+            estabelecimento="Compra" if tipo == "compra" else "Pagamento",
+            valor=valor,
+            tipo=tipo,
+        )
+        Rateio.objects.create(
+            lancamento=lancamento,
+            valor=valor,
+            pessoa=pessoa,
+        )
+
+    resposta = client.get(reverse("dashboard"))
+    item = next(
+        item for item in resposta.context["por_pessoa"] if item["pessoa_id"] == pessoa.pk
+    )
+    assert item["total"] == Decimal("100.00")
+    assert item["qtd"] == 1
 
 
 @pytest.mark.django_db
