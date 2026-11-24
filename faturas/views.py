@@ -264,7 +264,11 @@ def categorizar_lancamento(request, pk: int):
     rateio.pessoa_id = pessoa_id
     rateio.save(update_fields=["categoria", "pessoa"])
 
-    if request.POST.get("criar_regra") and lancamento.estabelecimento:
+    if (
+        request.POST.get("criar_regra")
+        and lancamento.estabelecimento
+        and (categoria_id or pessoa_id)
+    ):
         regra = Regra.objects.filter(
             tipo="contem", padrao__iexact=lancamento.estabelecimento
         ).first()
