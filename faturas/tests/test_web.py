@@ -304,6 +304,60 @@ def test_fatura_duplicada_nao_entra_nos_totais(client):
 
 
 @pytest.mark.django_db
+def test_fatura_duplicada_nao_pode_ser_reativada(client):
+    fatura = Fatura.objects.create(
+        competencia="2026-11",
+        banco_detectado="itau",
+        status="duplicada",
+    )
+
+    resposta = client.post(
+        reverse("revisar_fatura", args=[fatura.pk]),
+        {"acao": "confirmar"},
+    )
+    assert resposta.status_code == 302
+    assert resposta.url == reverse("fatura_detalhe", args=[fatura.pk])
+    fatura.refresh_from_db()
+    assert fatura.status == "duplicada"
+
+    resposta = client.post(reverse("reabrir_fatura", args=[fatura.pk]))
+    assert resposta.status_code == 302
+    fatura.refresh_from_db()
+    assert fatura.status == "duplicada"
+
+
+@pytest.mark.django_db
+def test_fatura_duplicada_nao_aceita_pagamento_nem_categorizacao(client):
+    fatura = Fatura.objects.create(
+        competencia="2026-11",
+        banco_detectado="itau",
+        status="duplicada",
+    )
+    lancamento = Lancamento.objects.create(
+        fatura=fatura,
+        estabelecimento="Compra",
+        valor=Decimal("100.00"),
+    )
+    rateio = Rateio.objects.create(lancamento=lancamento, valor=Decimal("100.00"))
+    categoria = Categoria.objects.get(nome="Mercado")
+
+    resposta = client.post(
+        reverse("registrar_pagamento", args=[fatura.pk]),
+        {"data": "2026-11-24", "valor": "10.00"},
+    )
+    assert resposta.status_code == 302
+    assert not fatura.pagamentos.exists()
+
+    resposta = client.post(
+        reverse("categorizar_lancamento", args=[lancamento.pk]),
+        {"categoria": categoria.pk},
+    )
+    assert resposta.status_code == 302
+    rateio.refresh_from_db()
+    assert rateio.categoria_id is None
+
+
+@pytest.mark.django_db
 def test_resolver_duplicadas_exige_confirmacao_e_nao_altera_sem_duplicatas():
     fatura = Fatura.objects.create(competencia="2026-11", hash_sha256="unico")
 

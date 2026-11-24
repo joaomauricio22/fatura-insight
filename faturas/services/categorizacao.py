@@ -66,6 +66,7 @@ def aplicar_regras_em_lote() -> int:
 
     lancamentos = (
         Lancamento.objects.exclude(tipo="pagamento")
+        .exclude(fatura__status="duplicada")
         .select_related("fatura")
         .prefetch_related("rateios")
     )

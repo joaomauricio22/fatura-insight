@@ -373,6 +373,12 @@ def esquecer_senha_banco(request, banco: str):
 
 def revisar_fatura(request, pk: int):
     fatura = get_object_or_404(Fatura.objects.select_related("cartao"), pk=pk)
+    if fatura.status == "duplicada":
+        messages.warning(
+            request,
+            "Esta fatura está marcada como duplicada e não pode ser alterada.",
+        )
+        return redirect("fatura_detalhe", pk=fatura.pk)
 
     if request.method == "POST":
         acao = request.POST.get("acao", "salvar")
@@ -523,6 +529,9 @@ def categorizar_lancamento(request, pk: int):
     lancamento = get_object_or_404(
         Lancamento.objects.select_related("fatura"), pk=pk
     )
+    if lancamento.fatura.status == "duplicada":
+        messages.error(request, "Não é possível categorizar lançamentos de fatura duplicada.")
+        return redirect("fatura_detalhe", pk=lancamento.fatura_id)
     rateio = lancamento.rateios.first()
     if rateio is None:
         rateio = Rateio.objects.create(lancamento=lancamento, valor=lancamento.valor)
@@ -572,6 +581,9 @@ def categorizar_lancamento(request, pk: int):
 @require_POST
 def registrar_pagamento(request, pk: int):
     fatura = get_object_or_404(Fatura, pk=pk)
+    if fatura.status == "duplicada":
+        messages.error(request, "Não é possível registrar pagamentos em fatura duplicada.")
+        return redirect("fatura_detalhe", pk=pk)
     form = PagamentoForm(request.POST)
     if form.is_valid():
         pagamento = form.save(commit=False)
@@ -586,6 +598,9 @@ def registrar_pagamento(request, pk: int):
 @require_POST
 def excluir_pagamento(request, pk: int):
     pagamento = get_object_or_404(Pagamento.objects.select_related("fatura"), pk=pk)
+    if pagamento.fatura.status == "duplicada":
+        messages.error(request, "Não é possível alterar pagamentos de fatura duplicada.")
+        return redirect("fatura_detalhe", pk=pagamento.fatura_id)
     fatura_id = pagamento.fatura_id
     pagamento.delete()
     messages.info(request, "Pagamento removido.")
@@ -595,6 +610,9 @@ def excluir_pagamento(request, pk: int):
 @require_POST
 def reabrir_fatura(request, pk: int):
     fatura = get_object_or_404(Fatura, pk=pk)
+    if fatura.status == "duplicada":
+        messages.error(request, "Faturas duplicadas não podem ser reabertas.")
+        return redirect("fatura_detalhe", pk=fatura.pk)
     fatura.status = "revisao"
     fatura.save(update_fields=["status"])
     messages.info(request, "Fatura reaberta para revisão.")
