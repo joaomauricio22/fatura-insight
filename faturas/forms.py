@@ -138,6 +138,12 @@ class FaturaCabecalhoForm(forms.ModelForm):
             "competencia": "Formato AAAA-MM.",
         }
 
+    def clean_competencia(self):
+        valor = self.cleaned_data["competencia"].strip()
+        if valor and not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", valor):
+            raise forms.ValidationError("Informe a competência no formato AAAA-MM.")
+        return valor
+
 
 class PagamentoForm(forms.ModelForm):
     class Meta:

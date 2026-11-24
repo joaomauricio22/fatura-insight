@@ -54,8 +54,9 @@ Abra <http://127.0.0.1:8000>.
   código hexadecimal e prévia ao vivo.
 - A tela de importação lista as faturas recentes e permite removê-las com
   confirmação; lançamentos, rateios, pagamentos e o PDF são apagados.
-- A tela de lançamentos possui filtro por **cartão/banco**, incluindo a opção
-  “Sem cartão”.
+- A tela de lançamentos possui filtros separados por **banco** e **cartão**,
+  combináveis entre si, incluindo a opção “Sem cartão”. Faturas sem cartão usam
+  o banco detectado como fallback.
 
 ### PDFs protegidos por senha
 
@@ -155,6 +156,8 @@ Smoke test com o PDF de exemplo:
 - A chave local de criptografia (`dados/.chave_senhas`) também é ignorada.
 - O banco SQLite (`db.sqlite3`) também é ignorado.
 - Não há telemetria, CDN ou chamadas externas.
+- O app é local e single-user, sem autenticação. Use `runserver` em loopback; não
+  exponha em `0.0.0.0` ou na rede sem adicionar autenticação e autorização.
 
 ## Limitações conhecidas
 

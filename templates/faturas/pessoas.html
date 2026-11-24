@@ -28,7 +28,7 @@
               <td class="right">
                 <div class="actions">
                   <a class="btn btn-ghost btn-sm" href="{% url 'editar_pessoa' pessoa.pk %}">Editar</a>
-                  <form method="post" action="{% url 'excluir_pessoa' pessoa.pk %}" onsubmit="return confirm('Excluir {{ pessoa.nome }}?');">
+                  <form method="post" action="{% url 'excluir_pessoa' pessoa.pk %}" onsubmit="return confirm('Excluir {{ pessoa.nome|escapejs }}?');">
                     {% csrf_token %}
                     <button class="btn btn-danger btn-sm" type="submit">Excluir</button>
                   </form>

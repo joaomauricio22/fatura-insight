@@ -15,6 +15,7 @@ document.addEventListener("DOMContentLoaded", function () {
     const name = picker.querySelector("[data-color-name]");
     const nameInput = form.querySelector('input[name="nome"]');
     const swatches = Array.from(picker.querySelectorAll("[data-color]"));
+    const defaultLabel = picker.dataset.defaultLabel || "Novo item";
 
     let lastValid = "#475569";
 
@@ -26,7 +27,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
     function updateName() {
       if (!name || !nameInput) return;
-      name.textContent = nameInput.value.trim() || "Nova pessoa";
+      name.textContent = nameInput.value.trim() || defaultLabel;
     }
 
     function apply(value, updateHex) {

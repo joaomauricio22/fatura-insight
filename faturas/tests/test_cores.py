@@ -36,4 +36,5 @@ def test_pagina_categorias_usa_mesmo_seletor(client):
     assert resposta.status_code == 200
     assert b"data-color-picker" in resposta.content
     assert b'data-color="#2563eb"' in resposta.content
+    assert b'data-default-label="Nova categoria"' in resposta.content
     assert "Nova categoria" in resposta.content.decode()

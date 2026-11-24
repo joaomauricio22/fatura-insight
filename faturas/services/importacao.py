@@ -356,9 +356,14 @@ def excluir_fatura(fatura: Fatura) -> None:
         return
 
     def apagar_arquivo() -> None:
-        try:
-            arquivo.delete(save=False)
-        except Exception:
-            logger.warning("Não foi possível apagar o PDF %s", arquivo.name)
+        caminhos = [
+            Path(arquivo.path),
+            Path(settings.BASE_DIR) / "dados" / "media" / arquivo.name,
+        ]
+        for caminho in caminhos:
+            try:
+                caminho.unlink(missing_ok=True)
+            except Exception:
+                logger.warning("Não foi possível apagar o PDF %s", caminho)
 
     transaction.on_commit(apagar_arquivo)

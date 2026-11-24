@@ -111,6 +111,17 @@ def _reservar_fatura_para_edicao(fatura_id: int) -> int:
     )
 
 
+def _converter_id_filtro(valor: str) -> int | None:
+    if not valor:
+        return None
+    if not valor.isascii() or not valor.isdigit():
+        raise ValueError("ID inválido")
+    numero = int(valor)
+    if numero <= 0 or numero > 9_223_372_036_854_775_807:
+        raise ValueError("ID fora do intervalo")
+    return numero
+
+
 def _remover_arquivo(caminho: Path | None) -> None:
     if caminho is None:
         return
@@ -689,25 +700,49 @@ def lancamentos(request):
     busca = request.GET.get("q", "").strip()
     categoria_id = request.GET.get("categoria", "").strip()
     pessoa_id = request.GET.get("pessoa", "").strip()
+    banco = request.GET.get("banco", "").strip()
     cartao_id = request.GET.get("cartao", "").strip()
     tipo = request.GET.get("tipo", "").strip()
+    filtro_invalido = False
+
+    try:
+        categoria_numero = _converter_id_filtro(categoria_id)
+        pessoa_numero = _converter_id_filtro(pessoa_id)
+        cartao_numero = (
+            None if cartao_id in ("", "sem") else _converter_id_filtro(cartao_id)
+        )
+    except ValueError:
+        filtro_invalido = True
+        categoria_numero = pessoa_numero = cartao_numero = None
+
+    bancos_validos = dict(Cartao.BANCOS)
+    if banco and banco not in bancos_validos:
+        filtro_invalido = True
+
+    if filtro_invalido:
+        consulta = consulta.none()
 
     if busca:
         consulta = consulta.filter(
             Q(descricao_original__icontains=busca)
             | Q(estabelecimento__icontains=busca)
         )
-    if categoria_id:
-        consulta = consulta.filter(rateios__categoria_id=categoria_id)
-    if pessoa_id:
-        consulta = consulta.filter(rateios__pessoa_id=pessoa_id)
+    if categoria_numero is not None:
+        consulta = consulta.filter(rateios__categoria_id=categoria_numero)
+    if pessoa_numero is not None:
+        consulta = consulta.filter(rateios__pessoa_id=pessoa_numero)
+    if banco in bancos_validos:
+        consulta = consulta.filter(
+            Q(fatura__cartao__banco=banco)
+            | Q(fatura__cartao__isnull=True, fatura__banco_detectado=banco)
+        )
     if cartao_id == "sem":
         consulta = consulta.filter(fatura__cartao__isnull=True)
-    elif cartao_id.isdigit():
-        consulta = consulta.filter(fatura__cartao_id=cartao_id)
+    elif cartao_numero is not None:
+        consulta = consulta.filter(fatura__cartao_id=cartao_numero)
     if tipo:
         consulta = consulta.filter(tipo=tipo)
-    if categoria_id or pessoa_id:
+    if categoria_numero is not None or pessoa_numero is not None:
         consulta = consulta.distinct()
 
     paginador = Paginator(consulta, 50)
@@ -718,7 +753,10 @@ def lancamentos(request):
         "busca": busca,
         "categoria_id": categoria_id,
         "pessoa_id": pessoa_id,
+        "banco": banco,
+        "bancos": Cartao.BANCOS,
         "cartao_id": cartao_id,
+        "erro_filtro": filtro_invalido,
         "tipo": tipo,
         "categorias": Categoria.objects.all(),
         "pessoas": Pessoa.objects.all(),

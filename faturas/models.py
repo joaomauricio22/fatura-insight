@@ -208,6 +208,15 @@ class Fatura(models.Model):
         return dict(Cartao.BANCOS).get(self.banco_detectado, self.banco_detectado or "—")
 
     @property
+    def banco_efetivo(self) -> str:
+        if self.cartao_id:
+            return self.cartao.banco
+        return self.banco_detectado
+
+    def get_banco_efetivo_display(self) -> str:
+        return dict(Cartao.BANCOS).get(self.banco_efetivo, self.banco_efetivo or "—")
+
+    @property
     def mes_referencia(self) -> str:
         if not self.competencia:
             return "—"

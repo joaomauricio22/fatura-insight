@@ -12,6 +12,9 @@
 </div>
 
 <div class="card mb-16">
+  {% if erro_filtro %}
+    <div class="alert alert-warn">Filtro inválido. Nenhum lançamento foi exibido.</div>
+  {% endif %}
   <form method="get">
     <div class="form-grid">
       <div class="field">
@@ -37,7 +40,16 @@
         </select>
       </div>
       <div class="field">
-        <label for="cartao">Cartão / banco</label>
+        <label for="banco">Banco</label>
+        <select id="banco" name="banco">
+          <option value="">Todos</option>
+          {% for valor, rotulo in bancos %}
+            <option value="{{ valor }}" {% if banco == valor %}selected{% endif %}>{{ rotulo }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="field">
+        <label for="cartao">Cartão</label>
         <select id="cartao" name="cartao">
           <option value="">Todos</option>
           <option value="sem" {% if cartao_id == "sem" %}selected{% endif %}>Sem cartão</option>
@@ -87,6 +99,7 @@
               <a href="{% url 'fatura_detalhe' lancamento.fatura.pk %}">
                 {{ lancamento.fatura.mes_referencia }}
               </a>
+              <div class="tiny muted">{{ lancamento.fatura.get_banco_efetivo_display }}</div>
             </td>
             <td>
               <div>{{ lancamento.estabelecimento|default:lancamento.descricao_original }}</div>

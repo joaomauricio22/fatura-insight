@@ -305,6 +305,18 @@ def test_fatura_duplicada_nao_entra_nos_totais(client):
 
 
 @pytest.mark.django_db
+def test_confirmacoes_escapam_nomes_com_aspas(client):
+    Categoria.objects.create(nome="D'Água", cor="#2563eb")
+    Pessoa.objects.create(nome="D'Água", cor="#2563eb")
+    Fatura.objects.create(competencia="d'água", banco_detectado="itau")
+
+    for url in (reverse("categorias"), reverse("pessoas"), reverse("importar")):
+        resposta = client.get(url)
+        assert resposta.status_code == 200
+        assert "\\u0027" in resposta.content.decode()
+
+
+@pytest.mark.django_db
 def test_filtro_de_cartao_ou_banco_nos_lancamentos(client):
     cartao_itau = Cartao.objects.create(nome="Itaú Platinum", banco="itau", final="4362")
     cartao_nu = Cartao.objects.create(nome="Nubank", banco="nubank", final="1234")
@@ -318,8 +330,14 @@ def test_filtro_de_cartao_ou_banco_nos_lancamentos(client):
         banco_detectado="nubank",
         cartao=cartao_nu,
     )
-    fatura_sem_cartao = Fatura.objects.create(
+    cartao_itau_2 = Cartao.objects.create(nome="Itaú Latam", banco="itau", final="1111")
+    fatura_itau_2 = Fatura.objects.create(
         competencia="2026-10",
+        banco_detectado="itau",
+        cartao=cartao_itau_2,
+    )
+    fatura_sem_cartao = Fatura.objects.create(
+        competencia="2026-09",
         banco_detectado="itau",
     )
     Lancamento.objects.create(
@@ -331,6 +349,11 @@ def test_filtro_de_cartao_ou_banco_nos_lancamentos(client):
         fatura=fatura_nu,
         estabelecimento="Compra Nubank",
         valor=Decimal("20.00"),
+    )
+    Lancamento.objects.create(
+        fatura=fatura_itau_2,
+        estabelecimento="Compra Itaú 2",
+        valor=Decimal("40.00"),
     )
     Lancamento.objects.create(
         fatura=fatura_sem_cartao,
@@ -345,11 +368,43 @@ def test_filtro_de_cartao_ou_banco_nos_lancamentos(client):
     assert "Compra Nubank" not in conteudo
     assert "Compra sem cartão" not in conteudo
 
+    resposta = client.get(reverse("lancamentos"), {"banco": "itau"})
+    conteudo = resposta.content.decode()
+    assert "Compra Itaú" in conteudo
+    assert "Compra Itaú 2" in conteudo
+    assert "Compra sem cartão" in conteudo
+    assert "Compra Nubank" not in conteudo
+
+    resposta = client.get(
+        reverse("lancamentos"),
+        {"banco": "itau", "cartao": cartao_itau.pk},
+    )
+    conteudo = resposta.content.decode()
+    assert "Compra Itaú" in conteudo
+    assert "Compra Itaú 2" not in conteudo
+    assert "Compra sem cartão" not in conteudo
+
     resposta = client.get(reverse("lancamentos"), {"cartao": "sem"})
     conteudo = resposta.content.decode()
     assert "Compra sem cartão" in conteudo
     assert "Compra Itaú" not in conteudo
     assert "Compra Nubank" not in conteudo
+
+
+@pytest.mark.django_db
+def test_filtro_invalido_nao_ignora_parametro(client):
+    fatura = Fatura.objects.create(competencia="2026-11", banco_detectado="itau")
+    Lancamento.objects.create(
+        fatura=fatura,
+        estabelecimento="Compra visível sem filtro",
+        valor=Decimal("10.00"),
+    )
+
+    for valor in ("abc", "²", "999999999999999999999999"):
+        resposta = client.get(reverse("lancamentos"), {"cartao": valor})
+        assert resposta.status_code == 200
+        assert "Filtro inválido" in resposta.content.decode()
+        assert "Compra visível sem filtro" not in resposta.content.decode()
 
 
 @pytest.mark.django_db

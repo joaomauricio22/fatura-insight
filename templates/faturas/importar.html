@@ -126,7 +126,7 @@
               <td class="right">
                 <div class="actions">
                   <a class="btn btn-ghost btn-sm" href="{% url 'fatura_detalhe' fatura.pk %}">Abrir</a>
-                  <form method="post" action="{% url 'excluir_fatura' fatura.pk %}" onsubmit="return confirm('Remover definitivamente a fatura {{ fatura.mes_referencia }} e todos os seus lançamentos e pagamentos?');">
+                  <form method="post" action="{% url 'excluir_fatura' fatura.pk %}" onsubmit="return confirm('Remover definitivamente a fatura {{ fatura.mes_referencia|escapejs }} e todos os seus lançamentos e pagamentos?');">
                     {% csrf_token %}
                     <button class="btn btn-danger btn-sm" type="submit">Remover</button>
                   </form>
