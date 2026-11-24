@@ -450,7 +450,10 @@ def test_barras_de_fatura_duplicada_nao_tem_link(client):
     )
 
     conteudo = client.get(reverse("fatura_detalhe", args=[fatura.pk])).content.decode()
-    assert "bar-static" in conteudo
+    assert 'class="bar-link bar-static"' in conteudo
+    assert 'tabindex="0"' in conteudo
+    assert 'role="img"' in conteudo
+    assert "Resumo de Mercado" in conteudo
     assert f"?fatura={fatura.pk}&amp;somente_gastos=1" not in conteudo
 
 
