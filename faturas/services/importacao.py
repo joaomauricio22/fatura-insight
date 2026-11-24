@@ -9,9 +9,8 @@ from pathlib import Path
 
 from django.conf import settings
 from django.core.files.base import ContentFile
-from django.db import transaction
+from django.db import IntegrityError, transaction
 
-from ..domain.reconciliacao import reconciliar
 from ..models import Cartao, Fatura, Lancamento, Pessoa, Rateio, Regra
 from ..parsers import extrair
 from ..parsers.base import ErroImportacao, PdfProtegido
@@ -41,12 +40,17 @@ def salvar_pdf_temporario(arquivo) -> tuple[Path, str, str]:
 
     token = secrets.token_urlsafe(32)
     caminho = _tmp_dir() / f"{token}.pdf"
-    caminho.write_bytes(conteudo)
+    temporario = caminho.with_suffix(".tmp")
+    try:
+        temporario.write_bytes(conteudo)
+        temporario.replace(caminho)
+    finally:
+        temporario.unlink(missing_ok=True)
     hash_arquivo = hashlib.sha256(conteudo).hexdigest()
     return caminho, token, hash_arquivo
 
 
-def limpar_temporarios_antigos(minutos: int = 30) -> None:
+def limpar_temporarios_antigos(minutos: int = 15) -> None:
     """Remove PDFs pendentes abandonados há mais de ``minutos`` minutos."""
     limite = time.time() - minutos * 60
     for arquivo in _tmp_dir().glob("*.pdf"):
@@ -68,9 +72,22 @@ def _titulo(nome: str) -> str:
 
 def _cartao_padrao(extraida, cartao: Cartao | None) -> Cartao:
     if cartao is not None:
+        if cartao.banco != extraida.banco:
+            raise ErroImportacao(
+                f"O cartão selecionado é do {cartao.get_banco_display()}, "
+                f"mas a fatura foi identificada como {extraida.banco.upper()}."
+            )
         return cartao
 
-    existente = Cartao.objects.filter(banco=extraida.banco).first()
+    candidatos = Cartao.objects.filter(banco=extraida.banco, ativo=True)
+    finais = {
+        item.final_cartao
+        for item in extraida.lancamentos
+        if item.final_cartao
+    }
+    existente = candidatos.filter(final__in=finais).first() if finais else None
+    if existente is None:
+        existente = candidatos.first()
     if existente is not None:
         return existente
 
@@ -185,13 +202,19 @@ def importar_pdf_de_caminho(
         cartao=cartao,
         lembrar_senha=lembrar_senha,
     )
-    return _persistir_importacao(
-        extraida,
-        parser,
-        conteudo,
-        hash_arquivo,
-        cartao,
-    )
+    try:
+        return _persistir_importacao(
+            extraida,
+            parser,
+            conteudo,
+            hash_arquivo,
+            cartao,
+        )
+    except IntegrityError as exc:
+        existente = Fatura.objects.filter(hash_sha256=hash_arquivo).first()
+        if existente is not None:
+            raise FaturaDuplicada(existente) from exc
+        raise
 
 
 @transaction.atomic
@@ -246,13 +269,25 @@ def _persistir_importacao(
     )
 
     nome_arquivo = f"{parser.banco}-{competencia or 'sem-competencia'}.pdf"
-    fatura.arquivo.save(nome_arquivo, ContentFile(conteudo), save=False)
 
-    resultado_reconciliacao = reconciliar(extraida)
-    fatura.avisos.extend(resultado_reconciliacao.mensagens)
-    fatura.avisos.extend(resultado_reconciliacao.secoes)
+    # A tela de revisão calcula a reconciliação em tempo real. Guardar a mensagem
+    # aqui faria o aviso ficar desatualizado após editar o total ou os lançamentos.
     fatura.save()
 
+    try:
+        fatura.arquivo.save(nome_arquivo, ContentFile(conteudo), save=True)
+        _registrar_lancamentos(fatura, extraida, cartao)
+    except Exception:
+        try:
+            fatura.arquivo.delete(save=False)
+        except Exception:
+            pass
+        raise
+
+    return fatura
+
+
+def _registrar_lancamentos(fatura: Fatura, extraida, cartao: Cartao) -> None:
     lancamentos: list[Lancamento] = []
     for item in extraida.lancamentos:
         lancamento = Lancamento.objects.create(
@@ -289,5 +324,3 @@ def _persistir_importacao(
             if rateio and not rateio.pessoa_id:
                 rateio.pessoa_id = cartao.pessoa_padrao_id
                 rateio.save(update_fields=["pessoa"])
-
-    return fatura

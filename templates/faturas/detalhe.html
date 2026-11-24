@@ -16,6 +16,9 @@
     </p>
   </div>
   <div class="actions">
+    {% if fatura.arquivo %}
+      <a class="btn btn-ghost" href="{% url 'baixar_fatura' fatura.pk fatura.token_arquivo %}">Baixar PDF</a>
+    {% endif %}
     {% if fatura.status == "revisao" %}
       <span class="badge badge-purple">Em revisão</span>
       <a class="btn btn-ghost" href="{% url 'revisar_fatura' fatura.pk %}">Revisar dados</a>
@@ -30,7 +33,12 @@
   </div>
 </div>
 
-{% if not reconciliado %}
+{% if fatura.valor_total is None %}
+  <div class="alert alert-warn">
+    <strong>Total da fatura não encontrado.</strong>
+    <a href="{% url 'revisar_fatura' fatura.pk %}">Informar o total</a> para conferir os lançamentos.
+  </div>
+{% elif not reconciliado %}
   <div class="alert alert-warn">
     <strong>Atenção:</strong> a soma dos lançamentos não bate com o total da fatura
     (diferença de {{ diferenca|brl }}).

@@ -1,7 +1,11 @@
 from datetime import date
 from decimal import Decimal
+from uuid import uuid4
 
 import pytest
+from django.core.files.base import ContentFile
+from django.db import IntegrityError, transaction
+from django.test import Client
 from django.urls import reverse
 
 from faturas.models import Cartao, Categoria, Fatura, Lancamento, Pagamento, Pessoa, Rateio
@@ -143,3 +147,53 @@ def test_fatura_sem_dados_de_juros_nao_quebra(client):
     )
     resposta = client.get(reverse("fatura_detalhe", args=[fatura.pk]))
     assert resposta.status_code == 200
+
+
+@pytest.mark.django_db
+def test_fatura_sem_total_nao_e_reconciliada(client):
+    fatura = Fatura.objects.create(
+        competencia="2026-11",
+        banco_detectado="nubank",
+        valor_total=None,
+        status="revisao",
+    )
+    assert not fatura.reconciliado
+
+    for url in (
+        reverse("fatura_detalhe", args=[fatura.pk]),
+        reverse("revisar_fatura", args=[fatura.pk]),
+    ):
+        resposta = client.get(url)
+        assert resposta.status_code == 200
+        assert "Total da fatura não encontrado" in resposta.content.decode()
+
+
+@pytest.mark.django_db
+def test_pdf_so_e_baixado_com_token_valido(tmp_path, settings):
+    settings.MEDIA_ROOT = tmp_path
+    fatura = Fatura.objects.create(
+        competencia="2026-11",
+        banco_detectado="itau",
+        valor_total=Decimal("100.00"),
+    )
+    fatura.arquivo.save("fatura.pdf", ContentFile(b"%PDF-teste"), save=True)
+
+    cliente = Client(SERVER_NAME="localhost")
+    url = reverse("baixar_fatura", args=[fatura.pk, fatura.token_arquivo])
+    resposta = cliente.get(url)
+    assert resposta.status_code == 200
+    assert resposta["Content-Type"] == "application/pdf"
+    assert resposta["Content-Disposition"].startswith("attachment;")
+    assert b"".join(resposta.streaming_content) == b"%PDF-teste"
+
+    url_errada = reverse("baixar_fatura", args=[fatura.pk, uuid4()])
+    assert cliente.get(url_errada).status_code == 404
+    assert cliente.get(fatura.arquivo.url).status_code == 404
+
+
+@pytest.mark.django_db
+def test_hash_duplicado_e_bloqueado_no_banco():
+    Fatura.objects.create(competencia="2026-11", hash_sha256="abc123")
+    with transaction.atomic():
+        with pytest.raises(IntegrityError):
+            Fatura.objects.create(competencia="2026-12", hash_sha256="abc123")

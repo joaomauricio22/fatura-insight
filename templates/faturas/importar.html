@@ -54,12 +54,19 @@
     <div class="table-wrap">
       <table>
         <thead>
-          <tr><th>Banco</th><th class="right">Ação</th></tr>
+          <tr><th>Banco</th><th>Situação</th><th class="right">Ação</th></tr>
         </thead>
         <tbody>
           {% for senha in senhas_salvas %}
             <tr>
               <td>{{ senha.nome }}</td>
+              <td>
+                {% if senha.valida %}
+                  <span class="badge badge-green">Salva e utilizável</span>
+                {% else %}
+                  <span class="badge badge-red">Inválida — recadastrar</span>
+                {% endif %}
+              </td>
               <td class="right">
                 <form method="post" action="{% url 'esquecer_senha_banco' senha.banco %}" onsubmit="return confirm('Remover a senha salva deste banco?');">
                   {% csrf_token %}

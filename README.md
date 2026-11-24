@@ -56,8 +56,9 @@ Abra <http://127.0.0.1:8000>.
   criptografada no banco local. Nas importações seguintes, o app tenta a senha
   salva automaticamente.
 - A senha nunca é exibida na interface e pode ser removida na tela de importação.
-- A criptografia usa `DJANGO_SECRET_KEY`; se essa chave for alterada, as senhas
-  salvas precisam ser informadas novamente.
+- A criptografia usa uma chave independente em `dados/.chave_senhas` (ou
+  `PDF_PASSWORD_KEY`, quando definida). Se a chave for perdida, as senhas salvas
+  precisam ser informadas novamente.
 - Para inspecionar um PDF protegido pelo script, use uma variável de ambiente:
 
 ```cmd
@@ -130,6 +131,9 @@ Smoke test com o PDF de exemplo:
 ## Privacidade
 
 - PDFs e textos extraídos ficam em `dados/`, ignorado pelo git.
+- Os PDFs importados ficam em `dados/privado/` e só podem ser baixados por uma
+  rota com token secreto; `/media/` não é servido publicamente.
+- A chave local de criptografia (`dados/.chave_senhas`) também é ignorada.
 - O banco SQLite (`db.sqlite3`) também é ignorado.
 - Não há telemetria, CDN ou chamadas externas.
 

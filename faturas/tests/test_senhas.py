@@ -16,7 +16,9 @@ def test_senha_banco_e_criptografada():
     registro = SenhaBanco.objects.get(banco="itau")
     assert bytes(registro.senha_criptografada) != b"segredo-local"
     assert obter_senha_banco("itau") == "segredo-local"
-    assert listar_bancos_com_senha() == [{"banco": "itau", "nome": "Itaú"}]
+    assert listar_bancos_com_senha() == [
+        {"banco": "itau", "nome": "Itaú", "valida": True}
+    ]
 
     esquecer_senha_banco("itau")
     assert not SenhaBanco.objects.filter(banco="itau").exists()
@@ -24,6 +26,20 @@ def test_senha_banco_e_criptografada():
 
 
 @pytest.mark.django_db
+def test_chave_independente_e_criada_no_diretorio_local(tmp_path, monkeypatch, settings):
+    monkeypatch.delenv("PDF_PASSWORD_KEY", raising=False)
+    settings.BASE_DIR = tmp_path
+
+    salvar_senha_banco("itau", "segredo-local")
+
+    assert (tmp_path / "dados" / ".chave_senhas").is_file()
+    assert obter_senha_banco("itau") == "segredo-local"
+
+
+@pytest.mark.django_db
 def test_senha_banco_invalida_nao_e_exposta():
     SenhaBanco.objects.create(banco="itau", senha_criptografada=b"invalido")
     assert obter_senha_banco("itau") is None
+    assert listar_bancos_com_senha() == [
+        {"banco": "itau", "nome": "Itaú", "valida": False}
+    ]

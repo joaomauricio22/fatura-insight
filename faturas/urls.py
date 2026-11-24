@@ -17,6 +17,11 @@ urlpatterns = [
         name="esquecer_senha_banco",
     ),
     path("faturas/<int:pk>/", views.fatura_detalhe, name="fatura_detalhe"),
+    path(
+        "faturas/<int:pk>/arquivo/<uuid:token>/",
+        views.baixar_fatura,
+        name="baixar_fatura",
+    ),
     path("faturas/<int:pk>/revisar/", views.revisar_fatura, name="revisar_fatura"),
     path("faturas/<int:pk>/reabrir/", views.reabrir_fatura, name="reabrir_fatura"),
     path(

@@ -1,5 +1,6 @@
 from datetime import date
 from decimal import Decimal
+import os
 import time
 
 import pytest
@@ -9,10 +10,14 @@ from django.urls import reverse
 
 from faturas import views
 from faturas.domain.tipos import FaturaExtraida, LancamentoExtraido
-from faturas.models import Fatura, SenhaBanco
-from faturas.parsers.base import PdfProtegido
+from faturas.models import Cartao, Fatura, SenhaBanco
+from faturas.parsers.base import ErroImportacao, PdfProtegido
 from faturas.parsers.itau import ItauParser
-from faturas.services.importacao import importar_pdf_de_caminho
+from faturas.services.importacao import (
+    _tmp_dir,
+    importar_pdf_de_caminho,
+    limpar_temporarios_antigos,
+)
 from faturas.services.senhas import obter_senha_banco
 
 
@@ -153,6 +158,23 @@ def test_fluxo_token_senha_errada_e_acerto(tmp_path, monkeypatch):
     assert b"Senha incorreta" in resposta.content
     assert caminho.is_file()
 
+    token_anterior = cliente.session[views.SESSION_PDF_PENDENTE]["token"]
+    resposta = cliente.post(
+        reverse("importar"),
+        {
+            "arquivo": SimpleUploadedFile(
+                "itau.pdf", b"pdf-protegido-falso", content_type="application/pdf"
+            ),
+            "cartao": "",
+            "senha": "",
+            "lembrar_senha": "on",
+        },
+    )
+    assert resposta.url == reverse("informar_senha_pdf")
+    pendente = cliente.session[views.SESSION_PDF_PENDENTE]
+    assert pendente["token"] == token_anterior
+    assert pendente["tentativas"] == 1
+
     resposta = cliente.post(
         reverse("informar_senha_pdf"),
         {"senha": "certa", "lembrar_senha": "on"},
@@ -228,3 +250,59 @@ def test_cancelar_remove_arquivo_temporario(monkeypatch):
     assert resposta.status_code == 302
     assert not caminho.exists()
     assert views.SESSION_PDF_PENDENTE not in cliente.session
+
+
+@pytest.mark.django_db
+def test_falha_na_importacao_remove_arquivo_criado(tmp_path, monkeypatch, settings):
+    settings.MEDIA_ROOT = tmp_path
+
+    def extrair_falso(caminho, senha=None, on_banco_detectado=None):
+        return _fatura_extraida(), ItauParser()
+
+    def registrar_falso(*args, **kwargs):
+        raise RuntimeError("falha simulada")
+
+    monkeypatch.setattr("faturas.services.importacao.extrair", extrair_falso)
+    monkeypatch.setattr(
+        "faturas.services.importacao._registrar_lancamentos", registrar_falso
+    )
+    caminho = tmp_path / "entrada.pdf"
+    caminho.write_bytes(b"pdf-falso")
+
+    with pytest.raises(RuntimeError):
+        importar_pdf_de_caminho(caminho)
+
+    assert not Fatura.objects.exists()
+    assert list((tmp_path / "faturas").rglob("*.pdf")) == []
+
+
+@pytest.mark.django_db
+def test_cartao_selecionado_de_outro_banco_e_rejeitado(tmp_path, monkeypatch, settings):
+    settings.MEDIA_ROOT = tmp_path
+    cartao = Cartao.objects.create(nome="Nubank", banco="nubank")
+
+    def extrair_falso(caminho, senha=None, on_banco_detectado=None):
+        return _fatura_extraida(), ItauParser()
+
+    monkeypatch.setattr("faturas.services.importacao.extrair", extrair_falso)
+    caminho = tmp_path / "entrada.pdf"
+    caminho.write_bytes(b"pdf-falso")
+
+    with pytest.raises(ErroImportacao, match="cartão selecionado"):
+        importar_pdf_de_caminho(caminho, cartao=cartao)
+
+
+def test_limpeza_remove_temporarios_antigos():
+    diretorio = _tmp_dir()
+    antigo = diretorio / "antigo-teste.pdf"
+    recente = diretorio / "recente-teste.pdf"
+    antigo.write_bytes(b"antigo")
+    recente.write_bytes(b"recente")
+    os.utime(antigo, (time.time() - 3600, time.time() - 3600))
+    try:
+        limpar_temporarios_antigos(minutos=15)
+        assert not antigo.exists()
+        assert recente.exists()
+    finally:
+        antigo.unlink(missing_ok=True)
+        recente.unlink(missing_ok=True)

@@ -153,3 +153,73 @@ def test_layout_compacto_multiplos_cartoes_e_encargos_2025():
     assert resultado.ok
     assert resultado.total_calculado == Decimal("268.97")
     assert resultado.secoes == []
+
+
+def test_pagamentos_repetidos_sao_preservados_e_normalizados():
+    pagina_1 = """
+Titular JOAO DA SILVA
+Cartão 5149.XXXX.XXXX.4362
+Vencimento: 10/11/2026
+Emissão: 03/11/2026
+Total da fatura anterior 0,00
+Lançamentos atuais 400,00
+Total desta fatura 200,00
+Pagamento mínimo:
+R$ 20,00
+"""
+    pagina_2 = """
+Pagamentos efetuados
+13/10 Pagamento via conta 100,00
+13/10 Pagamento via conta 100,00
+Lançamentos: compras e saques
+JOAO DA SILVA
+DATA ESTABELECIMENTO VALOR EM R$
+10/10 Loja A 200,00
+11/10 Loja B 200,00
+Lançamentos no cartão 400,00
+Lançamentos: produtos e serviços
+DATA PRODUTOS/SERVIÇOS VALOR EM R$
+Lançamentos produtos e serviços 0,00
+"""
+    fatura = ItauParser().extrair([pagina_1, pagina_2])
+    pagamentos = [item for item in fatura.lancamentos if item.tipo == "pagamento"]
+
+    assert len(pagamentos) == 2
+    assert all(item.valor == Decimal("-100.00") for item in pagamentos)
+    resultado = reconciliar(fatura)
+    assert resultado.ok
+    assert resultado.total_calculado == Decimal("200.00")
+
+
+def test_continuacao_de_tabela_sem_marcador_preserva_cartao():
+    pagina_1 = """
+Titular JOAO DA SILVA
+Cartão 5149.XXXX.XXXX.4362
+Vencimento: 10/11/2026
+Emissão: 03/11/2026
+Total da fatura anterior 0,00
+Lançamentos atuais 150,00
+Total desta fatura 150,00
+Pagamento mínimo:
+R$ 15,00
+"""
+    pagina_2 = """
+Lançamentos: compras e saques
+JOAO DA SILVA(final4362)
+DATA ESTABELECIMENTO VALOR EM R$
+10/10 Loja A 100,00
+"""
+    pagina_3 = """
+11/10 Loja B 50,00
+Lançamentos no cartão(final4362) 150,00
+Lançamentos: produtos e serviços
+DATA PRODUTOS/SERVIÇOS VALOR EM R$
+Lançamentos produtos e serviços 0,00
+"""
+    fatura = ItauParser().extrair([pagina_1, pagina_2, pagina_3])
+    compras = [item for item in fatura.lancamentos if item.tipo == "compra"]
+
+    assert len(compras) == 2
+    assert compras[1].estabelecimento == "Loja B"
+    assert compras[1].final_cartao == "4362"
+    assert reconciliar(fatura).ok

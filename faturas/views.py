@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hmac
 import re
 import time
 from decimal import Decimal
@@ -7,14 +8,15 @@ from pathlib import Path
 
 from django.contrib import messages
 from django.conf import settings
+from django.core.cache import cache
 from django.core.paginator import Paginator
 from django.db.models import Count, Q, Sum
-from django.http import HttpResponseRedirect
+from django.http import FileResponse, Http404, HttpResponseRedirect
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
-from django.views.decorators.http import require_POST
+from django.views.decorators.http import require_GET, require_POST
 
 from .forms import (
     CORES_PESSOA,
@@ -54,12 +56,21 @@ def _caminho_pdf_pendente(token: str):
     return Path(settings.BASE_DIR) / "dados" / "tmp" / f"{token}.pdf"
 
 
+def _chave_tentativas(token: str) -> str:
+    return f"pdf-senha:{token}"
+
+
 def _descartar_pdf_pendente(request) -> None:
     dados = request.session.get(SESSION_PDF_PENDENTE)
     if dados:
-        caminho = _caminho_pdf_pendente(dados.get("token", ""))
+        token = dados.get("token", "")
+        cache.delete(_chave_tentativas(token))
+        caminho = _caminho_pdf_pendente(token)
         if caminho is not None:
-            caminho.unlink(missing_ok=True)
+            try:
+                caminho.unlink(missing_ok=True)
+            except OSError:
+                pass
     request.session.pop(SESSION_PDF_PENDENTE, None)
 
 
@@ -146,7 +157,7 @@ def importar(request):
     limpar_temporarios_antigos()
     form = ImportarFaturaForm(request.POST or None, request.FILES or None)
     if request.method == "POST" and form.is_valid():
-        _descartar_pdf_pendente(request)
+        pendente_atual = request.session.get(SESSION_PDF_PENDENTE)
         try:
             caminho, token, hash_arquivo = salvar_pdf_temporario(
                 form.cleaned_data["arquivo"]
@@ -154,6 +165,14 @@ def importar(request):
         except ErroImportacao as exc:
             messages.error(request, str(exc))
         else:
+            if (
+                pendente_atual
+                and pendente_atual.get("hash_sha256") == hash_arquivo
+                and _obter_pdf_pendente(request) is not None
+            ):
+                caminho.unlink(missing_ok=True)
+                return redirect("informar_senha_pdf")
+            _descartar_pdf_pendente(request)
             try:
                 fatura = importar_pdf_de_caminho(
                     caminho,
@@ -179,6 +198,11 @@ def importar(request):
                     "criado_em": time.time(),
                     "tentativas": 0,
                 }
+                cache.set(
+                    _chave_tentativas(token),
+                    0,
+                    timeout=PRAZO_PDF_PENDENTE_SEGUNDOS,
+                )
                 return redirect("informar_senha_pdf")
             except ErroImportacao as exc:
                 caminho.unlink(missing_ok=True)
@@ -199,6 +223,7 @@ def importar(request):
 
 
 def informar_senha_pdf(request):
+    limpar_temporarios_antigos()
     pendente = _obter_pdf_pendente(request)
     if pendente is None:
         messages.warning(
@@ -208,6 +233,8 @@ def informar_senha_pdf(request):
         return redirect("importar")
 
     dados, caminho = pendente
+    token = dados["token"]
+    chave_tentativas = _chave_tentativas(token)
     form = SenhaPdfForm(request.POST or None)
 
     if request.method == "POST" and form.is_valid():
@@ -225,7 +252,20 @@ def informar_senha_pdf(request):
                 lembrar_senha=form.cleaned_data.get("lembrar_senha", False),
             )
         except PdfProtegido:
-            tentativas = int(dados.get("tentativas", 0)) + 1
+            cache.add(
+                chave_tentativas,
+                int(dados.get("tentativas", 0)),
+                timeout=PRAZO_PDF_PENDENTE_SEGUNDOS,
+            )
+            try:
+                tentativas = cache.incr(chave_tentativas)
+            except ValueError:
+                cache.set(
+                    chave_tentativas,
+                    1,
+                    timeout=PRAZO_PDF_PENDENTE_SEGUNDOS,
+                )
+                tentativas = 1
             if tentativas >= MAX_TENTATIVAS_SENHA:
                 _descartar_pdf_pendente(request)
                 messages.error(
@@ -252,7 +292,7 @@ def informar_senha_pdf(request):
             )
             return redirect("revisar_fatura", pk=fatura.pk)
 
-    tentativas = int(dados.get("tentativas", 0))
+    tentativas = int(cache.get(chave_tentativas, dados.get("tentativas", 0)))
     contexto = {
         "form": form,
         "nome_arquivo": dados.get("nome", "PDF"),
@@ -316,6 +356,26 @@ def revisar_fatura(request, pk: int):
         "diferenca": fatura.diferenca_reconciliacao,
     }
     return render(request, "faturas/revisar.html", contexto)
+
+
+@require_GET
+def baixar_fatura(request, pk: int, token: str):
+    fatura = get_object_or_404(Fatura, pk=pk)
+    if not hmac.compare_digest(str(fatura.token_arquivo), str(token)):
+        raise Http404("Arquivo não encontrado.")
+    if not fatura.arquivo:
+        raise Http404("Arquivo não encontrado.")
+    caminho = Path(fatura.arquivo.path)
+    if not caminho.is_file():
+        raise Http404("Arquivo não encontrado.")
+
+    nome = f"{fatura.banco_detectado or 'fatura'}-{fatura.competencia or 'sem-competencia'}.pdf"
+    return FileResponse(
+        caminho.open("rb"),
+        as_attachment=True,
+        filename=nome,
+        content_type="application/pdf",
+    )
 
 
 def fatura_detalhe(request, pk: int):

@@ -2,19 +2,60 @@
 
 from __future__ import annotations
 
-import base64
-import hashlib
+import os
+from pathlib import Path
 
 from cryptography.fernet import Fernet, InvalidToken
 from django.conf import settings
+from django.core.exceptions import ImproperlyConfigured
 
 from ..models import Cartao, SenhaBanco
 
 
 def _chave_fernet() -> bytes:
-    """Deriva uma chave estável da SECRET_KEY do Django."""
-    digest = hashlib.sha256(settings.SECRET_KEY.encode("utf-8")).digest()
-    return base64.urlsafe_b64encode(digest)
+    """Usa uma chave independente da SECRET_KEY do Django.
+
+    A chave pode vir de ``PDF_PASSWORD_KEY`` (base64 urlsafe de 32 bytes) ou,
+    quando ausente, de um arquivo local aleatório em ``dados/``.
+    """
+    chave_env = os.environ.get("PDF_PASSWORD_KEY")
+    if chave_env:
+        try:
+            chave = chave_env.encode("ascii")
+            Fernet(chave)  # valida o formato
+            return chave
+        except (UnicodeEncodeError, ValueError) as exc:
+            raise ImproperlyConfigured(
+                "PDF_PASSWORD_KEY deve ser uma chave Fernet válida em base64 urlsafe."
+            ) from exc
+
+    caminho = Path(settings.BASE_DIR) / "dados" / ".chave_senhas"
+    caminho.parent.mkdir(parents=True, exist_ok=True)
+    if caminho.exists():
+        chave = caminho.read_bytes().strip()
+        try:
+            Fernet(chave)
+        except ValueError as exc:
+            raise ImproperlyConfigured(
+                "O arquivo dados/.chave_senhas não contém uma chave Fernet válida."
+            ) from exc
+        return chave
+
+    chave = Fernet.generate_key()
+    try:
+        descritor = os.open(caminho, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    except FileExistsError:
+        chave = caminho.read_bytes().strip()
+        try:
+            Fernet(chave)
+        except ValueError as exc:
+            raise ImproperlyConfigured(
+                "O arquivo dados/.chave_senhas não contém uma chave Fernet válida."
+            ) from exc
+        return chave
+    with os.fdopen(descritor, "wb") as arquivo:
+        arquivo.write(chave)
+    return chave
 
 
 def salvar_senha_banco(banco: str, senha: str | None) -> None:
@@ -49,10 +90,14 @@ def obter_senhas_salvas() -> list[tuple[str, str]]:
     return senhas
 
 
-def listar_bancos_com_senha() -> list[dict[str, str]]:
+def listar_bancos_com_senha() -> list[dict[str, object]]:
     labels = dict(Cartao.BANCOS)
     return [
-        {"banco": registro.banco, "nome": labels.get(registro.banco, registro.banco)}
+        {
+            "banco": registro.banco,
+            "nome": labels.get(registro.banco, registro.banco),
+            "valida": obter_senha_banco(registro.banco) is not None,
+        }
         for registro in SenhaBanco.objects.all()
     ]
 

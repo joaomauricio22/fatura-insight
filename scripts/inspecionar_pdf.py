@@ -2,6 +2,7 @@
 
 Uso:
     python scripts/inspecionar_pdf.py dados/exemplos/nubank-2026-11.pdf --words
+    python scripts/inspecionar_pdf.py dados/exemplos/itau-2026-10.pdf --senha-env ITAU_PDF_SENHA --words
 
 Saída:
     dados/extraido/<slug>/pagina-XX.txt          texto simples

@@ -34,6 +34,10 @@ def test_parse_real_itau_2026():
     assert fatura.taxa_mora_mes == Decimal("1.00")
     assert fatura.multa_pct == Decimal("2.00")
     assert len(fatura.lancamentos) == 8
+    assert any(
+        item.estabelecimento == "MERCADO MODESTO" for item in fatura.lancamentos
+    )
+    assert not any("DUQUE" in item.estabelecimento for item in fatura.lancamentos)
 
     resultado = reconciliar(fatura)
     assert resultado.ok

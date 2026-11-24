@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections import Counter
 from datetime import date
 from decimal import Decimal
 
@@ -89,8 +90,9 @@ def _linha_com(texto: str, termo: str) -> str | None:
 class ItauParser(ParserFatura):
     banco = "itau"
     nome = "Itaú"
-    versao = "1.0"
+    versao = "1.1"
     palavras_chave = ("Itaú", "Itau Unibanco", "itaucard", "Banco Itaú")
+    colunas = True
 
     def extrair(self, paginas: list[str]) -> FaturaExtraida:
         texto = "\n".join(paginas)
@@ -120,12 +122,12 @@ class ItauParser(ParserFatura):
         if fatura.data_vencimento:
             fatura.competencia = fatura.data_vencimento.strftime("%Y-%m")
 
-        compacto = _compacto(texto)
-        if "mastercard" in compacto:
+        texto_minusculo = texto.lower()
+        if re.search(r"\bmastercard\b", texto_minusculo):
             fatura.bandeira = "Mastercard"
-        elif "visa" in compacto:
+        elif re.search(r"\bvisa\b", texto_minusculo):
             fatura.bandeira = "Visa"
-        elif "elo" in compacto:
+        elif re.search(r"\belo\b", texto_minusculo):
             fatura.bandeira = "Elo"
 
         return final_cartao
@@ -208,7 +210,8 @@ class ItauParser(ParserFatura):
 
     # ----------------------------------------------------------------- pagamentos
     def _pagamentos(self, paginas: list[str], fatura: FaturaExtraida) -> None:
-        vistos: set[tuple[date | None, Decimal]] = set()
+        resumo: Counter[tuple[date | None, Decimal]] = Counter()
+        detalhe: Counter[tuple[date | None, Decimal]] = Counter()
 
         for pagina in paginas:
             for achado in PADRAO_PAGAMENTO_RESUMO.finditer(pagina):
@@ -221,7 +224,8 @@ class ItauParser(ParserFatura):
                 except ValueError:
                     data = None
                 valor = parse_moeda(achado.group(4))
-                self._adicionar_pagamento(fatura, data, valor, vistos)
+                if valor is not None:
+                    resumo[(data, -abs(valor))] += 1
 
             for linha_original in pagina.splitlines():
                 achado = PADRAO_PAGAMENTO.match(linha_original.strip())
@@ -231,8 +235,32 @@ class ItauParser(ParserFatura):
                     int(achado.group(1)), int(achado.group(2)), fatura
                 )
                 valor = parse_moeda(achado.group(3))
-                self._adicionar_pagamento(fatura, data, valor, vistos)
+                if valor is not None:
+                    detalhe[(data, -abs(valor))] += 1
 
+        # A união por contagem preserva pagamentos legítimos repetidos e remove
+        # apenas a duplicidade entre o resumo e a lista detalhada.
+        for (data, valor), quantidade in (resumo | detalhe).items():
+            for _ in range(quantidade):
+                fatura.lancamentos.append(
+                    LancamentoExtraido(
+                        data=data,
+                        descricao="Pagamento via conta",
+                        estabelecimento="Pagamento via conta",
+                        valor=valor,
+                        tipo="pagamento",
+                        secao="Pagamentos",
+                        origem=(
+                            f"Pagamento em {data:%d/%m/%Y}"
+                            if data
+                            else "Pagamento"
+                        ),
+                    )
+                )
+
+        total_impresso = _valor_apos_rotulo(
+            "\n".join(paginas), "Total dos pagamentos"
+        )
         soma = -sum(
             (
                 item.valor
@@ -241,35 +269,11 @@ class ItauParser(ParserFatura):
             ),
             Decimal("0"),
         )
-        if soma:
+        subtotal = total_impresso if total_impresso is not None else -soma
+        if subtotal:
             fatura.secoes.append(
-                SecaoExtraida(nome="Pagamentos", subtotal=-soma)
+                SecaoExtraida(nome="Pagamentos", subtotal=subtotal)
             )
-
-    @staticmethod
-    def _adicionar_pagamento(
-        fatura: FaturaExtraida,
-        data: date | None,
-        valor: Decimal | None,
-        vistos: set[tuple[date | None, Decimal]],
-    ) -> None:
-        if valor is None:
-            return
-        chave = (data, valor)
-        if chave in vistos:
-            return
-        vistos.add(chave)
-        fatura.lancamentos.append(
-            LancamentoExtraido(
-                data=data,
-                descricao="Pagamento via conta",
-                estabelecimento="Pagamento via conta",
-                valor=valor,
-                tipo="pagamento",
-                secao="Pagamentos",
-                origem=f"Pagamento em {data:%d/%m/%Y}" if data else "Pagamento",
-            )
-        )
 
     # --------------------------------------------------------------- lançamentos
     def _lancamentos(
@@ -278,14 +282,16 @@ class ItauParser(ParserFatura):
         fatura: FaturaExtraida,
         final_cartao: str | None,
     ) -> None:
-        for pagina in paginas:
-            if "lançamentos:comprasesaques" not in _compacto(pagina):
-                continue
+        portador_atual = fatura.titular
+        final_atual = final_cartao
+        secao_atual = "compras"
+        em_tabela = False
+        subtotal_produtos_impresso: Decimal | None = None
 
-            portador_atual = fatura.titular
-            final_atual = final_cartao
-            secao_atual = "compras"
-            em_tabela = False
+        for pagina in paginas:
+            marcador_pagina = "lançamentos:comprasesaques" in _compacto(pagina)
+            if not marcador_pagina and not em_tabela:
+                continue
 
             for linha_original in pagina.splitlines():
                 linha = linha_original.strip()
@@ -293,14 +299,35 @@ class ItauParser(ParserFatura):
                     continue
                 compacto = _compacto(linha)
 
-                if "dataestabelecimento" in compacto or "dataprodutos/serviços" in compacto:
+                if any(
+                    marcador in compacto
+                    for marcador in (
+                        "comprasparceladas",
+                        "simulação",
+                        "encargoscobradosnestafatura",
+                        "limitesdecrédito",
+                    )
+                ):
+                    break
+
+                if "lançamentos:comprasesaques" in compacto:
+                    secao_atual = "compras"
+                    continue
+
+                if (
+                    "dataestabelecimento" in compacto
+                    or "dataprodutos/serviços" in compacto
+                ):
                     em_tabela = True
                     continue
 
                 portador = PADRAO_PORTADOR.match(linha)
                 if portador:
                     nome = portador.group(1).strip()
-                    if fatura.titular and _compacto(nome) == _compacto(fatura.titular):
+                    if (
+                        fatura.titular
+                        and _compacto(nome) == _compacto(fatura.titular)
+                    ):
                         nome = fatura.titular
                     portador_atual = nome
                     final_atual = portador.group(2)
@@ -316,12 +343,17 @@ class ItauParser(ParserFatura):
                 subtotal = PADRAO_SUBTOTAL_CARTAO.match(linha)
                 if subtotal:
                     final_secao = subtotal.group(1) or final_atual or ""
-                    fatura.secoes.append(
-                        SecaoExtraida(
-                            nome=f"Cartão {final_secao}".strip(),
-                            subtotal=parse_moeda(subtotal.group(2)),
-                            portador=portador_atual,
-                        )
+                    self._adicionar_secao(
+                        fatura,
+                        f"Cartão {final_secao}".strip(),
+                        parse_moeda(subtotal.group(2)),
+                        portador_atual,
+                    )
+                    continue
+
+                if "lançamentosprodutoseserviços" in compacto:
+                    subtotal_produtos_impresso = _valor_apos_rotulo(
+                        linha, "Lançamentos produtos e serviços"
                     )
                     continue
 
@@ -329,7 +361,9 @@ class ItauParser(ParserFatura):
                 if not achado:
                     continue
 
-                data = self._data_sem_ano(int(achado.group(1)), int(achado.group(2)), fatura)
+                data = self._data_sem_ano(
+                    int(achado.group(1)), int(achado.group(2)), fatura
+                )
                 descricao = achado.group(3).strip()
                 valor = parse_moeda(achado.group(4))
                 if valor is None:
@@ -340,7 +374,9 @@ class ItauParser(ParserFatura):
                 if parcela:
                     numero = int(parcela.group(1))
                     total = int(parcela.group(2))
-                estabelecimento = PADRAO_PARCELA.sub("", descricao).strip()
+                estabelecimento = self._limpar_estabelecimento(
+                    PADRAO_PARCELA.sub("", descricao).strip()
+                )
 
                 compacto_descricao = _compacto(descricao)
                 if valor < 0:
@@ -373,23 +409,52 @@ class ItauParser(ParserFatura):
                     )
                 )
 
-            if secao_atual == "produtos":
-                subtotal_produtos = sum(
-                    (
-                        item.valor
-                        for item in fatura.lancamentos
-                        if item.secao == "Produtos e serviços"
-                    ),
-                    Decimal("0"),
-                )
-                if subtotal_produtos:
-                    fatura.secoes.append(
-                        SecaoExtraida(
-                            nome="Produtos e serviços",
-                            subtotal=q2(subtotal_produtos),
-                            portador=portador_atual,
-                        )
-                    )
+        if subtotal_produtos_impresso is None:
+            subtotal_produtos_impresso = sum(
+                (
+                    item.valor
+                    for item in fatura.lancamentos
+                    if item.secao == "Produtos e serviços"
+                ),
+                Decimal("0"),
+            )
+            fatura.avisos.append(
+                "Subtotal impresso de produtos e serviços não encontrado; "
+                "a conferência da seção usou a soma dos lançamentos."
+            )
+        self._adicionar_secao(
+            fatura,
+            "Produtos e serviços",
+            subtotal_produtos_impresso,
+            portador_atual,
+        )
+
+    @staticmethod
+    def _adicionar_secao(
+        fatura: FaturaExtraida,
+        nome: str,
+        subtotal: Decimal | None,
+        portador: str | None,
+    ) -> None:
+        if subtotal is None:
+            return
+        for secao in fatura.secoes:
+            if secao.nome == nome and secao.portador == portador:
+                secao.subtotal = q2((secao.subtotal or Decimal("0")) + subtotal)
+                return
+        fatura.secoes.append(
+            SecaoExtraida(nome=nome, subtotal=subtotal, portador=portador)
+        )
+
+    @staticmethod
+    def _limpar_estabelecimento(nome: str) -> str:
+        limpo = re.sub(
+            r"(?:DUQUE\s+DE(?:\s+CA.*)?|PETR[ÓO]POLIS.*|S[ÃA]O\s+PAULO.*)$",
+            "",
+            nome,
+            flags=re.IGNORECASE,
+        )
+        return re.sub(r"\s{2,}", " ", limpo).strip()
 
     # ------------------------------------------------------------------ encargos
     def _encargos(self, paginas: list[str], fatura: FaturaExtraida) -> None:
@@ -430,8 +495,14 @@ class ItauParser(ParserFatura):
                     )
                     break
 
-        if soma:
-            fatura.secoes.append(SecaoExtraida(nome="Encargos", subtotal=q2(soma)))
+        total_impresso = _valor_apos_rotulo(
+            "\n".join(paginas), "Total de encargos"
+        )
+        subtotal = total_impresso if total_impresso is not None else soma
+        if subtotal:
+            fatura.secoes.append(
+                SecaoExtraida(nome="Encargos", subtotal=q2(subtotal))
+            )
             fatura.total_iof = sum(
                 (
                     item.valor

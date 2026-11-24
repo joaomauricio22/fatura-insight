@@ -33,6 +33,7 @@ class ParserFatura(ABC):
     nome: str = ""
     versao: str = "1.0"
     palavras_chave: tuple[str, ...] = ()
+    colunas: bool = False
 
     @classmethod
     def pontuar_deteccao(cls, texto: str) -> int:
@@ -47,14 +48,11 @@ class ParserFatura(ABC):
         return f"{self.nome} v{self.versao}"
 
 
-def _extrair_texto_pagina(pagina) -> str:
-    """Extrai texto separando colunas nas páginas de detalhe do Itaú.
-
-    O Itaú mistura tabelas e textos informativos na mesma linha. Sem a separação,
-    ``extract_text()`` intercala a coluna esquerda com a direita e o parser perde
-    lançamentos. A divisão em 345 pt funciona nas faturas A4 analisadas.
-    """
+def _extrair_texto_pagina(pagina, colunas: bool = False) -> str:
+    """Extrai texto, separando colunas quando o parser detectado exige."""
     texto = pagina.extract_text() or ""
+    if not colunas:
+        return texto
     compacto = re.sub(r"\s+", "", texto).lower()
     marcadores = (
         "lançamentos:comprasesaques",
@@ -70,10 +68,14 @@ def _extrair_texto_pagina(pagina) -> str:
     return f"{esquerda}\n{direita}"
 
 
-def extrair_texto_pdf(caminho: str | Path, senha: str | None = None) -> list[str]:
+def extrair_texto_pdf(
+    caminho: str | Path,
+    senha: str | None = None,
+    colunas: bool = False,
+) -> list[str]:
     try:
         with pdfplumber.open(caminho, password=senha or "") as pdf:
-            return [_extrair_texto_pagina(pagina) for pagina in pdf.pages]
+            return [_extrair_texto_pagina(pagina, colunas=colunas) for pagina in pdf.pages]
     except Exception as exc:  # pdfminer levanta exceções variadas
         mensagem = str(exc)
         if "password" in mensagem.lower():
@@ -120,6 +122,8 @@ def extrair_pdf(
         )
 
     parser_cls = detectar_parser(paginas, parsers)
+    if parser_cls.colunas:
+        paginas = extrair_texto_pdf(caminho, senha=senha, colunas=True)
     if on_banco_detectado is not None:
         on_banco_detectado(parser_cls.banco)
     parser = parser_cls()

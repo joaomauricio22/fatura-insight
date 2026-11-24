@@ -139,7 +139,7 @@ class PessoaForm(forms.ModelForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         if not self.instance.pk:
-            usadas = set(Pessoa.objects.values_list("cor", flat=True))
+            usadas = {cor.lower() for cor in Pessoa.objects.values_list("cor", flat=True)}
             self.initial["cor"] = next(
                 (cor for _, cor in CORES_PESSOA if cor not in usadas),
                 "#475569",

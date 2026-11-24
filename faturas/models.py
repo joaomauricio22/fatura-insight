@@ -3,6 +3,7 @@ from __future__ import annotations
 import re
 from datetime import date
 from decimal import Decimal
+from uuid import uuid4
 
 from django.db import models
 from django.db.models import Sum
@@ -110,6 +111,7 @@ class Fatura(models.Model):
     )
     arquivo = models.FileField(upload_to="faturas/%Y/%m/", blank=True)
     hash_sha256 = models.CharField(max_length=64, blank=True, db_index=True)
+    token_arquivo = models.UUIDField(default=uuid4, editable=False)
     banco_detectado = models.CharField(max_length=20, blank=True)
     parser_nome = models.CharField(max_length=50, blank=True)
     parser_versao = models.CharField(max_length=20, blank=True)
@@ -167,6 +169,17 @@ class Fatura(models.Model):
 
     class Meta:
         ordering = ["-data_vencimento", "-criado_em"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["hash_sha256"],
+                condition=~models.Q(hash_sha256=""),
+                name="uniq_fatura_hash_nao_vazio",
+            ),
+            models.UniqueConstraint(
+                fields=["token_arquivo"],
+                name="uniq_fatura_token_arquivo",
+            ),
+        ]
         verbose_name = "fatura"
         verbose_name_plural = "faturas"
 
@@ -227,7 +240,7 @@ class Fatura(models.Model):
 
     @property
     def reconciliado(self) -> bool:
-        return abs(self.diferenca_reconciliacao) <= Decimal("0.05")
+        return self.valor_total is not None and abs(self.diferenca_reconciliacao) <= Decimal("0.05")
 
     # ---------------------------------------------------------------------- juros
     def _entrada_juros(self, hoje: date | None = None) -> EntradaJuros | None:
