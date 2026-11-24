@@ -305,6 +305,80 @@ def test_fatura_duplicada_nao_entra_nos_totais(client):
 
 
 @pytest.mark.django_db
+def test_barras_interativas_e_degrade_proporcional(client):
+    cartao = Cartao.objects.create(nome="Itaú", banco="itau")
+    fatura = Fatura.objects.create(
+        competencia="2026-11",
+        banco_detectado="itau",
+        cartao=cartao,
+        valor_total=Decimal("300.00"),
+        status="confirmada",
+    )
+    mercado = Categoria.objects.get(nome="Mercado")
+    lazer = Categoria.objects.get(nome="Lazer")
+    joao = Pessoa.objects.create(nome="João", cor="#2563eb")
+    maria = Pessoa.objects.create(nome="Maria", cor="#db2777")
+
+    for estabelecimento, valor, categoria, pessoa in (
+        ("Mercado grande", Decimal("200.00"), mercado, joao),
+        ("Lazer pequeno", Decimal("100.00"), lazer, maria),
+    ):
+        lancamento = Lancamento.objects.create(
+            fatura=fatura,
+            estabelecimento=estabelecimento,
+            valor=valor,
+        )
+        Rateio.objects.create(
+            lancamento=lancamento,
+            valor=valor,
+            categoria=categoria,
+            pessoa=pessoa,
+        )
+
+    painel = client.get(reverse("dashboard")).content.decode()
+    assert "linear-gradient" in painel
+    assert "data-tooltip" in painel
+    assert f"/lancamentos/?categoria={mercado.pk}" in painel
+    assert "width: 100" in painel
+    assert "width: 50" in painel
+
+    detalhe = client.get(reverse("fatura_detalhe", args=[fatura.pk])).content.decode()
+    assert f"?fatura={fatura.pk}&amp;categoria={mercado.pk}" in detalhe
+    assert f"?fatura={fatura.pk}&amp;pessoa={joao.pk}" in detalhe
+    assert "linear-gradient" in detalhe
+
+
+@pytest.mark.django_db
+def test_filtro_de_fatura_nos_lancamentos(client):
+    cartao = Cartao.objects.create(nome="Itaú", banco="itau")
+    fatura_1 = Fatura.objects.create(
+        competencia="2026-10",
+        banco_detectado="itau",
+        cartao=cartao,
+    )
+    fatura_2 = Fatura.objects.create(
+        competencia="2026-11",
+        banco_detectado="itau",
+        cartao=cartao,
+    )
+    Lancamento.objects.create(
+        fatura=fatura_1,
+        estabelecimento="Compra outubro",
+        valor=Decimal("10.00"),
+    )
+    Lancamento.objects.create(
+        fatura=fatura_2,
+        estabelecimento="Compra novembro",
+        valor=Decimal("20.00"),
+    )
+
+    resposta = client.get(reverse("lancamentos"), {"fatura": fatura_1.pk})
+    conteudo = resposta.content.decode()
+    assert "Compra outubro" in conteudo
+    assert "Compra novembro" not in conteudo
+
+
+@pytest.mark.django_db
 def test_confirmacoes_escapam_nomes_com_aspas(client):
     Categoria.objects.create(nome="D'Água", cor="#2563eb")
     Pessoa.objects.create(nome="D'Água", cor="#2563eb")

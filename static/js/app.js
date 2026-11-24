@@ -83,3 +83,48 @@ document.addEventListener("DOMContentLoaded", function () {
     apply(hex ? hex.value : lastValid, true);
   });
 });
+
+document.addEventListener("DOMContentLoaded", function () {
+  const links = Array.from(document.querySelectorAll(".bar-link[data-tooltip]"));
+  if (!links.length) return;
+
+  const tooltip = document.createElement("div");
+  tooltip.className = "bar-tooltip";
+  tooltip.setAttribute("aria-hidden", "true");
+  document.body.appendChild(tooltip);
+
+  function hide() {
+    tooltip.classList.remove("is-visible");
+  }
+
+  function show(link) {
+    tooltip.textContent = link.dataset.tooltip;
+    tooltip.classList.add("is-visible");
+    const rect = link.getBoundingClientRect();
+    const width = tooltip.offsetWidth;
+    const height = tooltip.offsetHeight;
+    const left = Math.max(
+      8,
+      Math.min(rect.left + rect.width / 2 - width / 2, window.innerWidth - width - 8)
+    );
+    const above = rect.top > height + 12;
+    const top = above ? rect.top - height - 8 : rect.bottom + 8;
+    tooltip.style.left = `${left}px`;
+    tooltip.style.top = `${top}px`;
+  }
+
+  links.forEach(function (link) {
+    link.addEventListener("mouseenter", function () {
+      show(link);
+    });
+    link.addEventListener("mouseleave", hide);
+    link.addEventListener("focus", function () {
+      show(link);
+    });
+    link.addEventListener("blur", hide);
+    link.addEventListener("click", hide);
+  });
+
+  window.addEventListener("scroll", hide, { passive: true });
+  window.addEventListener("resize", hide);
+});

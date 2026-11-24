@@ -2,8 +2,10 @@ from datetime import date
 from decimal import Decimal
 
 from faturas.domain.valores import (
+    cores_barra,
     formatar_moeda,
     inferir_ano,
+    misturar_cor,
     parse_data_extenso,
     parse_moeda,
     parse_percentual,
@@ -55,3 +57,19 @@ def test_formatar_moeda():
     assert formatar_moeda(Decimal("1212.4")) == "R$ 1.212,40"
     assert formatar_moeda(Decimal("-447.88")) == "-R$ 447,88"
     assert formatar_moeda(None) == "—"
+
+
+def test_misturar_cor():
+    assert misturar_cor("#2563eb", 1) == "#2563eb"
+    assert misturar_cor("#2563eb", 0) == "#ffffff"
+    assert misturar_cor("inválida", 1) == "#475569"
+
+
+def test_cores_barra_intensidade_proporcional():
+    inicio_baixo, fim_baixo = cores_barra("#2563eb", 0)
+    inicio_alto, fim_alto = cores_barra("#2563eb", 100)
+
+    assert inicio_baixo != fim_baixo
+    assert inicio_alto != fim_alto
+    assert fim_alto == "#2563eb"
+    assert fim_baixo != fim_alto

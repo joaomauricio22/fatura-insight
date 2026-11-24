@@ -40,6 +40,17 @@
         </select>
       </div>
       <div class="field">
+        <label for="fatura">Fatura</label>
+        <select id="fatura" name="fatura">
+          <option value="">Todas</option>
+          {% for fatura in faturas_disponiveis %}
+            <option value="{{ fatura.pk }}" {% if fatura_id == fatura.pk|stringformat:"s" %}selected{% endif %}>
+              {{ fatura.mes_referencia }} — {{ fatura.get_banco_efetivo_display }}
+            </option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="field">
         <label for="banco">Banco</label>
         <select id="banco" name="banco">
           <option value="">Todos</option>

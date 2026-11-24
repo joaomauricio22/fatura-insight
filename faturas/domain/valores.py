@@ -180,3 +180,27 @@ def formatar_percentual(valor: Decimal | float | int | None, casas: int = 2) -> 
         return "—"
     texto = f"{Decimal(valor):.{casas}f}".replace(".", ",")
     return texto + "%"
+
+
+def misturar_cor(cor_hex: str, intensidade: float) -> str:
+    """Mistura uma cor hex com branco. ``intensidade`` 1 mantém a cor original."""
+    cor = cor_hex.strip().lower()
+    if not re.fullmatch(r"#[0-9a-f]{6}", cor):
+        cor = "#475569"
+    intensidade = max(0.0, min(1.0, float(intensidade)))
+    vermelho = int(cor[1:3], 16)
+    verde = int(cor[3:5], 16)
+    azul = int(cor[5:7], 16)
+
+    def misturar(canal: int) -> int:
+        return round(canal * intensidade + 255 * (1 - intensidade))
+
+    return f"#{misturar(vermelho):02x}{misturar(verde):02x}{misturar(azul):02x}"
+
+
+def cores_barra(cor_hex: str, percentual: float) -> tuple[str, str]:
+    """Devolve os tons claro e forte usados no degradê proporcional ao valor."""
+    proporcao = max(0.0, min(100.0, float(percentual))) / 100
+    inicio = misturar_cor(cor_hex, 0.20 + 0.20 * proporcao)
+    fim = misturar_cor(cor_hex, 0.55 + 0.45 * proporcao)
+    return inicio, fim

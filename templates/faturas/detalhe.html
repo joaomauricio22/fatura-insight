@@ -273,9 +273,16 @@
                     <span class="dot" style="background: {{ item.categoria__cor }}"></span>
                     {{ item.categoria__nome }}
                   </span>
-                  <div class="bar">
-                    <div class="bar-fill" style="width: {{ item.pct }}%; background: {{ item.categoria__cor }}"></div>
-                  </div>
+                  <a
+                    class="bar-link"
+                    href="{% url 'lancamentos' %}?fatura={{ fatura.pk }}&amp;categoria={{ item.categoria_id }}"
+                    data-tooltip="{{ item.categoria__nome }} · {{ item.total|brl }} · {{ item.pct|floatformat:0 }}% do maior · {{ item.qtd }} lançamento{{ item.qtd|pluralize }}"
+                    aria-label="Ver lançamentos de {{ item.categoria__nome }} nesta fatura: {{ item.total|brl }}"
+                  >
+                    <div class="bar" aria-hidden="true">
+                      <div class="bar-fill" style="width: {{ item.pct }}%; background: linear-gradient(90deg, {{ item.cor_inicio }}, {{ item.cor_fim }})"></div>
+                    </div>
+                  </a>
                 </td>
                 <td class="right money">{{ item.total|brl }}</td>
               </tr>
@@ -310,9 +317,16 @@
                     <span class="dot" style="background: {{ item.pessoa__cor }}"></span>
                     {{ item.pessoa__nome }}
                   </span>
-                  <div class="bar">
-                    <div class="bar-fill" style="width: {{ item.pct }}%; background: {{ item.pessoa__cor }}"></div>
-                  </div>
+                  <a
+                    class="bar-link"
+                    href="{% url 'lancamentos' %}?fatura={{ fatura.pk }}&amp;pessoa={{ item.pessoa_id }}"
+                    data-tooltip="{{ item.pessoa__nome }} · {{ item.total|brl }} · {{ item.pct|floatformat:0 }}% do maior · {{ item.qtd }} lançamento{{ item.qtd|pluralize }}"
+                    aria-label="Ver lançamentos de {{ item.pessoa__nome }} nesta fatura: {{ item.total|brl }}"
+                  >
+                    <div class="bar" aria-hidden="true">
+                      <div class="bar-fill" style="width: {{ item.pct }}%; background: linear-gradient(90deg, {{ item.cor_inicio }}, {{ item.cor_fim }})"></div>
+                    </div>
+                  </a>
                 </td>
                 <td class="right money">{{ item.total|brl }}</td>
               </tr>

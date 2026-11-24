@@ -640,8 +640,20 @@ input[type="checkbox"] {
 }
 
 /* ------------------------------------------------------------------ barras */
+.bar-link {
+  display: block;
+  position: relative;
+  border-radius: 999px;
+  text-decoration: none;
+}
+
+.bar-link:focus-visible {
+  outline: 3px solid var(--primary-soft);
+  outline-offset: 3px;
+}
+
 .bar {
-  height: 7px;
+  height: 8px;
   background: #eef2f7;
   border-radius: 999px;
   overflow: hidden;
@@ -652,6 +664,33 @@ input[type="checkbox"] {
   height: 100%;
   border-radius: 999px;
   background: var(--primary);
+  transition: width 0.25s ease, filter 0.15s ease;
+}
+
+.bar-link:hover .bar-fill {
+  filter: brightness(0.94);
+}
+
+.bar-tooltip {
+  position: fixed;
+  z-index: 100;
+  max-width: 280px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: #0f172a;
+  color: #ffffff;
+  font-size: 12px;
+  line-height: 1.4;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.25);
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(4px);
+  transition: opacity 0.12s ease, transform 0.12s ease;
+}
+
+.bar-tooltip.is-visible {
+  opacity: 1;
+  transform: translateY(0);
 }
 
 /* ------------------------------------------------------------------ juros */

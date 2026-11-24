@@ -19,6 +19,7 @@ from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_GET, require_POST
 
+from .domain.valores import cores_barra
 from .forms import (
     CORES_PADRAO,
     CartaoForm,
@@ -51,6 +52,19 @@ SESSION_PDF_PENDENTE = "pdf_pendente"
 PRAZO_PDF_PENDENTE_SEGUNDOS = 15 * 60
 MAX_TENTATIVAS_SENHA = 5
 PADRAO_TOKEN_PDF = re.compile(r"^[A-Za-z0-9_-]{43}$")
+
+
+def _preparar_barras(itens: list[dict], campo_cor: str) -> None:
+    maior = max((abs(item["total"]) for item in itens), default=ZERO)
+    for item in itens:
+        item["pct"] = (
+            round(float(abs(item["total"])) / float(maior) * 100, 1)
+            if maior
+            else 0
+        )
+        item["cor_inicio"], item["cor_fim"] = cores_barra(
+            item[campo_cor], item["pct"]
+        )
 
 
 def _caminho_pdf_pendente(token: str):
@@ -189,8 +203,8 @@ def dashboard(request):
     rateios = Rateio.objects.filter(lancamento__fatura__status="confirmada")
     por_categoria = list(
         rateios.filter(categoria__isnull=False)
-        .values("categoria__nome", "categoria__cor")
-        .annotate(total=Sum("valor"))
+        .values("categoria_id", "categoria__nome", "categoria__cor")
+        .annotate(total=Sum("valor"), qtd=Count("lancamento_id", distinct=True))
         .order_by("-total")[:10]
     )
     por_pessoa = list(
@@ -200,15 +214,7 @@ def dashboard(request):
         .order_by("-total")[:10]
     )
 
-    maior_categoria = max(
-        (abs(item["total"]) for item in por_categoria), default=Decimal("0")
-    )
-    for item in por_categoria:
-        item["pct"] = (
-            round(float(abs(item["total"])) / float(maior_categoria) * 100, 1)
-            if maior_categoria
-            else 0
-        )
+    _preparar_barras(por_categoria, "categoria__cor")
 
     contexto = {
         "faturas": faturas,
@@ -509,14 +515,14 @@ def fatura_detalhe(request, pk: int):
     )
     por_categoria = list(
         rateios.filter(categoria__isnull=False)
-        .values("categoria__nome", "categoria__cor")
-        .annotate(total=Sum("valor"))
+        .values("categoria_id", "categoria__nome", "categoria__cor")
+        .annotate(total=Sum("valor"), qtd=Count("lancamento_id", distinct=True))
         .order_by("-total")
     )
     por_pessoa = list(
         rateios.filter(pessoa__isnull=False)
-        .values("pessoa__nome", "pessoa__cor")
-        .annotate(total=Sum("valor"))
+        .values("pessoa_id", "pessoa__nome", "pessoa__cor")
+        .annotate(total=Sum("valor"), qtd=Count("lancamento_id", distinct=True))
         .order_by("-total")
     )
     sem_categoria = (
@@ -534,22 +540,8 @@ def fatura_detalhe(request, pk: int):
         or ZERO
     )
 
-    maior_categoria = max(
-        (abs(item["total"]) for item in por_categoria), default=ZERO
-    )
-    for item in por_categoria:
-        item["pct"] = (
-            round(float(abs(item["total"])) / float(maior_categoria) * 100, 1)
-            if maior_categoria
-            else 0
-        )
-    maior_pessoa = max((abs(item["total"]) for item in por_pessoa), default=ZERO)
-    for item in por_pessoa:
-        item["pct"] = (
-            round(float(abs(item["total"])) / float(maior_pessoa) * 100, 1)
-            if maior_pessoa
-            else 0
-        )
+    _preparar_barras(por_categoria, "categoria__cor")
+    _preparar_barras(por_pessoa, "pessoa__cor")
 
     contexto = {
         "fatura": fatura,
@@ -700,6 +692,7 @@ def lancamentos(request):
     busca = request.GET.get("q", "").strip()
     categoria_id = request.GET.get("categoria", "").strip()
     pessoa_id = request.GET.get("pessoa", "").strip()
+    fatura_id = request.GET.get("fatura", "").strip()
     banco = request.GET.get("banco", "").strip()
     cartao_id = request.GET.get("cartao", "").strip()
     tipo = request.GET.get("tipo", "").strip()
@@ -708,12 +701,13 @@ def lancamentos(request):
     try:
         categoria_numero = _converter_id_filtro(categoria_id)
         pessoa_numero = _converter_id_filtro(pessoa_id)
+        fatura_numero = _converter_id_filtro(fatura_id)
         cartao_numero = (
             None if cartao_id in ("", "sem") else _converter_id_filtro(cartao_id)
         )
     except ValueError:
         filtro_invalido = True
-        categoria_numero = pessoa_numero = cartao_numero = None
+        categoria_numero = pessoa_numero = fatura_numero = cartao_numero = None
 
     bancos_validos = dict(Cartao.BANCOS)
     if banco and banco not in bancos_validos:
@@ -731,6 +725,8 @@ def lancamentos(request):
         consulta = consulta.filter(rateios__categoria_id=categoria_numero)
     if pessoa_numero is not None:
         consulta = consulta.filter(rateios__pessoa_id=pessoa_numero)
+    if fatura_numero is not None:
+        consulta = consulta.filter(fatura_id=fatura_numero)
     if banco in bancos_validos:
         consulta = consulta.filter(
             Q(fatura__cartao__banco=banco)
@@ -748,11 +744,26 @@ def lancamentos(request):
     paginador = Paginator(consulta, 50)
     pagina = paginador.get_page(request.GET.get("page"))
 
+    faturas_disponiveis = list(
+        Fatura.objects.exclude(status="duplicada")
+        .select_related("cartao")
+        .order_by("-data_vencimento", "-criado_em")[:50]
+    )
+    if fatura_numero and not any(
+        fatura.pk == fatura_numero for fatura in faturas_disponiveis
+    ):
+        selecionada = Fatura.objects.filter(
+            pk=fatura_numero, status__in=["revisao", "confirmada"]
+        ).select_related("cartao").first()
+        if selecionada is not None:
+            faturas_disponiveis.append(selecionada)
+
     contexto = {
         "pagina": pagina,
         "busca": busca,
         "categoria_id": categoria_id,
         "pessoa_id": pessoa_id,
+        "fatura_id": fatura_id,
         "banco": banco,
         "bancos": Cartao.BANCOS,
         "cartao_id": cartao_id,
@@ -761,6 +772,7 @@ def lancamentos(request):
         "categorias": Categoria.objects.all(),
         "pessoas": Pessoa.objects.all(),
         "cartoes": Cartao.objects.all(),
+        "faturas_disponiveis": faturas_disponiveis,
         "tipos": Lancamento.TIPOS,
         "total": consulta.count(),
     }

@@ -57,6 +57,8 @@ Abra <http://127.0.0.1:8000>.
 - A tela de lançamentos possui filtros separados por **banco** e **cartão**,
   combináveis entre si, incluindo a opção “Sem cartão”. Faturas sem cartão usam
   o banco detectado como fallback.
+- As barras de categoria/pessoa usam degradê proporcional ao valor e, ao passar
+  o mouse, focar ou clicar, mostram detalhes e abrem os lançamentos filtrados.
 
 ### PDFs protegidos por senha
 
