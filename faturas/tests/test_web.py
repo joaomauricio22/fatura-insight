@@ -11,7 +11,8 @@ from django.db import IntegrityError, transaction
 from django.test import Client
 from django.urls import reverse
 
-from faturas.models import Cartao, Categoria, Fatura, Lancamento, Pagamento, Pessoa, Rateio
+from faturas.models import Cartao, Categoria, Fatura, Lancamento, Pagamento, Pessoa, Rateio, Regra
+from faturas.services.categorizacao import aplicar_regras
 
 
 @pytest.fixture
@@ -353,6 +354,14 @@ def test_fatura_duplicada_nao_aceita_pagamento_nem_categorizacao(client):
         {"categoria": categoria.pk},
     )
     assert resposta.status_code == 302
+    rateio.refresh_from_db()
+    assert rateio.categoria_id is None
+
+    regra = Regra.objects.create(
+        padrao="Compra",
+        categoria=categoria,
+    )
+    assert not aplicar_regras(lancamento, [regra])
     rateio.refresh_from_db()
     assert rateio.categoria_id is None
 

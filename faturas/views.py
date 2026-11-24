@@ -98,6 +98,18 @@ def _limpar_tentativas_hash(hash_arquivo: str) -> None:
     TentativaPdf.objects.filter(pk=hash_arquivo).delete()
 
 
+def _negar_alteracao_duplicada(request, fatura_id: int):
+    messages.error(request, "Esta fatura tornou-se duplicada e não pode ser alterada.")
+    return redirect("fatura_detalhe", pk=fatura_id)
+
+
+def _reservar_fatura_para_edicao(fatura_id: int) -> int:
+    """Atualização condicional que também serializa a edição no SQLite."""
+    return Fatura.objects.filter(pk=fatura_id).exclude(status="duplicada").update(
+        atualizado_em=timezone.now()
+    )
+
+
 def _remover_arquivo(caminho: Path | None) -> None:
     if caminho is None:
         return
@@ -383,19 +395,31 @@ def revisar_fatura(request, pk: int):
     if request.method == "POST":
         acao = request.POST.get("acao", "salvar")
         if acao == "confirmar":
-            fatura.status = "confirmada"
-            fatura.save(update_fields=["status"])
+            alteradas = Fatura.objects.filter(pk=fatura.pk).exclude(
+                status="duplicada"
+            ).update(status="confirmada")
+            if not alteradas:
+                return _negar_alteracao_duplicada(request, fatura.pk)
             messages.success(request, "Fatura confirmada. Agora você pode categorizar os gastos.")
             return redirect("fatura_detalhe", pk=fatura.pk)
         if acao == "excluir_lancamento":
             lancamento_id = request.POST.get("lancamento")
-            Lancamento.objects.filter(pk=lancamento_id, fatura=fatura).delete()
+            apagados, _ = Lancamento.objects.filter(
+                pk=lancamento_id,
+                fatura__status__in=["revisao", "confirmada"],
+            ).delete()
+            if not apagados:
+                return _negar_alteracao_duplicada(request, fatura.pk)
             messages.info(request, "Lançamento removido da fatura.")
             return redirect("revisar_fatura", pk=fatura.pk)
 
         form = FaturaCabecalhoForm(request.POST, instance=fatura)
         if form.is_valid():
-            form.save()
+            alteradas = Fatura.objects.filter(pk=fatura.pk).exclude(
+                status="duplicada"
+            ).update(**form.cleaned_data)
+            if not alteradas:
+                return _negar_alteracao_duplicada(request, fatura.pk)
             messages.success(request, "Dados da fatura atualizados.")
             return redirect("revisar_fatura", pk=fatura.pk)
     else:
@@ -532,10 +556,6 @@ def categorizar_lancamento(request, pk: int):
     if lancamento.fatura.status == "duplicada":
         messages.error(request, "Não é possível categorizar lançamentos de fatura duplicada.")
         return redirect("fatura_detalhe", pk=lancamento.fatura_id)
-    rateio = lancamento.rateios.first()
-    if rateio is None:
-        rateio = Rateio.objects.create(lancamento=lancamento, valor=lancamento.valor)
-
     categoria_id = request.POST.get("categoria") or None
     pessoa_id = request.POST.get("pessoa") or None
 
@@ -544,29 +564,42 @@ def categorizar_lancamento(request, pk: int):
     if pessoa_id and not Pessoa.objects.filter(pk=pessoa_id).exists():
         pessoa_id = None
 
-    rateio.categoria_id = categoria_id
-    rateio.pessoa_id = pessoa_id
-    rateio.save(update_fields=["categoria", "pessoa"])
-
-    if (
-        request.POST.get("criar_regra")
-        and lancamento.estabelecimento
-        and (categoria_id or pessoa_id)
-    ):
-        regra = Regra.objects.filter(
-            tipo="contem", padrao__iexact=lancamento.estabelecimento
-        ).first()
-        if regra is None:
-            regra = Regra(
-                tipo="contem",
-                padrao=lancamento.estabelecimento,
-                nome=f"Auto: {lancamento.estabelecimento}",
-                prioridade=10,
+    with transaction.atomic():
+        if not _reservar_fatura_para_edicao(lancamento.fatura_id):
+            return _negar_alteracao_duplicada(request, lancamento.fatura_id)
+        rateio = lancamento.rateios.first()
+        if rateio is None:
+            rateio = Rateio.objects.create(
+                lancamento=lancamento, valor=lancamento.valor
             )
-        regra.categoria_id = categoria_id
-        regra.pessoa_id = pessoa_id
-        regra.ativo = True
-        regra.save()
+        rateio.categoria_id = categoria_id
+        rateio.pessoa_id = pessoa_id
+        rateio.save(update_fields=["categoria", "pessoa"])
+
+        if (
+            request.POST.get("criar_regra")
+            and lancamento.estabelecimento
+            and (categoria_id or pessoa_id)
+        ):
+            regra = Regra.objects.filter(
+                tipo="contem", padrao__iexact=lancamento.estabelecimento
+            ).first()
+            if regra is None:
+                regra = Regra(
+                    tipo="contem",
+                    padrao=lancamento.estabelecimento,
+                    nome=f"Auto: {lancamento.estabelecimento}",
+                    prioridade=10,
+                )
+            regra.categoria_id = categoria_id
+            regra.pessoa_id = pessoa_id
+            regra.ativo = True
+            regra.save()
+            criou_regra = True
+        else:
+            criou_regra = False
+
+    if criou_regra:
         messages.success(
             request,
             f"Lançamento atualizado e regra salva para “{lancamento.estabelecimento}”.",
@@ -587,8 +620,11 @@ def registrar_pagamento(request, pk: int):
     form = PagamentoForm(request.POST)
     if form.is_valid():
         pagamento = form.save(commit=False)
-        pagamento.fatura = fatura
-        pagamento.save()
+        with transaction.atomic():
+            if not _reservar_fatura_para_edicao(pk):
+                return _negar_alteracao_duplicada(request, pk)
+            pagamento.fatura = fatura
+            pagamento.save()
         messages.success(request, "Pagamento registrado.")
     else:
         messages.error(request, "Não foi possível registrar o pagamento. Confira os campos.")
@@ -602,7 +638,10 @@ def excluir_pagamento(request, pk: int):
         messages.error(request, "Não é possível alterar pagamentos de fatura duplicada.")
         return redirect("fatura_detalhe", pk=pagamento.fatura_id)
     fatura_id = pagamento.fatura_id
-    pagamento.delete()
+    with transaction.atomic():
+        if not _reservar_fatura_para_edicao(fatura_id):
+            return _negar_alteracao_duplicada(request, fatura_id)
+        pagamento.delete()
     messages.info(request, "Pagamento removido.")
     return redirect("fatura_detalhe", pk=fatura_id)
 
@@ -613,8 +652,11 @@ def reabrir_fatura(request, pk: int):
     if fatura.status == "duplicada":
         messages.error(request, "Faturas duplicadas não podem ser reabertas.")
         return redirect("fatura_detalhe", pk=fatura.pk)
-    fatura.status = "revisao"
-    fatura.save(update_fields=["status"])
+    alteradas = Fatura.objects.filter(pk=fatura.pk).exclude(
+        status="duplicada"
+    ).update(status="revisao")
+    if not alteradas:
+        return _negar_alteracao_duplicada(request, fatura.pk)
     messages.info(request, "Fatura reaberta para revisão.")
     return redirect("revisar_fatura", pk=pk)
 

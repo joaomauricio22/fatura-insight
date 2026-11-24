@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
-from ..models import Lancamento, Rateio, Regra
+from django.db import transaction
+from django.utils import timezone
+
+from ..models import Fatura, Lancamento, Rateio, Regra
 
 
 def _rateio_do_lancamento(lancamento: Lancamento) -> Rateio:
@@ -24,36 +27,45 @@ def aplicar_regras(
     if lancamento.tipo == "pagamento":
         return False
 
-    rateio = _rateio_do_lancamento(lancamento)
-    if rateio.categoria_id and rateio.pessoa_id:
-        return False
-
     if regras is None:
         regras = list(
             Regra.objects.filter(ativo=True).select_related("categoria", "pessoa")
         )
 
-    texto = f"{lancamento.estabelecimento} {lancamento.descricao_original}"
-    cartao_id = lancamento.fatura.cartao_id if lancamento.fatura_id else None
-    alterado = False
+    with transaction.atomic():
+        if not lancamento.fatura_id:
+            return False
+        editavel = Fatura.objects.filter(pk=lancamento.fatura_id).exclude(
+            status="duplicada"
+        ).update(atualizado_em=timezone.now())
+        if not editavel:
+            return False
 
-    for regra in regras:
-        if regra.cartao_id and regra.cartao_id != cartao_id:
-            continue
-        if not regra.corresponde(texto):
-            continue
-        if regra.categoria_id and not rateio.categoria_id:
-            rateio.categoria_id = regra.categoria_id
-            alterado = True
-        if regra.pessoa_id and not rateio.pessoa_id:
-            rateio.pessoa_id = regra.pessoa_id
-            alterado = True
+        rateio = _rateio_do_lancamento(lancamento)
         if rateio.categoria_id and rateio.pessoa_id:
-            break
+            return False
 
-    if alterado:
-        rateio.save(update_fields=["categoria", "pessoa"])
-    return alterado
+        texto = f"{lancamento.estabelecimento} {lancamento.descricao_original}"
+        cartao_id = lancamento.fatura.cartao_id
+        alterado = False
+
+        for regra in regras:
+            if regra.cartao_id and regra.cartao_id != cartao_id:
+                continue
+            if not regra.corresponde(texto):
+                continue
+            if regra.categoria_id and not rateio.categoria_id:
+                rateio.categoria_id = regra.categoria_id
+                alterado = True
+            if regra.pessoa_id and not rateio.pessoa_id:
+                rateio.pessoa_id = regra.pessoa_id
+                alterado = True
+            if rateio.categoria_id and rateio.pessoa_id:
+                break
+
+        if alterado:
+            rateio.save(update_fields=["categoria", "pessoa"])
+        return alterado
 
 
 def aplicar_regras_em_lote() -> int:
