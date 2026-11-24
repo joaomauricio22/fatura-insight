@@ -35,12 +35,6 @@
     {% block content %}{% endblock %}
   </main>
 
-  <script>
-    document.addEventListener("change", function (event) {
-      if (!event.target.matches("select")) return;
-      const form = event.target.closest("form.auto-submit");
-      if (form) form.requestSubmit();
-    });
-  </script>
+  <script src="{% static 'js/app.js' %}" defer></script>
 </body>
 </html>

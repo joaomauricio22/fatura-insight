@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+
+{% block title %}Senha do PDF — Fatura Insight{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1 class="page-title">PDF protegido por senha</h1>
+    <p class="page-subtitle">
+      O arquivo <strong>{{ nome_arquivo }}</strong> precisa de senha para ser lido.
+      {% if cartao %} Cartão selecionado: <strong>{{ cartao.nome }}</strong>.{% endif %}
+    </p>
+  </div>
+</div>
+
+<div class="grid grid-2">
+  <div class="card">
+    <h2 class="card-title mb-16">Informe a senha</h2>
+    <form method="post">
+      {% csrf_token %}
+      {% include "faturas/_form.html" %}
+      <div class="form-actions">
+        <button class="btn btn-primary" type="submit">Abrir e importar PDF</button>
+        <a class="btn btn-ghost" href="{% url 'dashboard' %}">Voltar ao painel</a>
+      </div>
+    </form>
+
+    <form method="post" action="{% url 'cancelar_senha_pdf' %}" class="mt-16">
+      {% csrf_token %}
+      <button class="btn btn-danger btn-sm" type="submit">Cancelar e remover arquivo temporário</button>
+    </form>
+  </div>
+
+  <div class="card">
+    <h2 class="card-title">Como a senha é tratada</h2>
+    <ul class="small muted" style="padding-left: 18px; line-height: 1.8;">
+      <li>Você não precisa reenviar o PDF se errar a senha.</li>
+      <li>A senha não é salva em texto puro: ela é criptografada neste computador.</li>
+      <li>Se você marcar a opção, as próximas faturas do mesmo banco tentam usar a senha salva automaticamente.</li>
+      <li>Você pode remover a senha salva na tela de importação.</li>
+      <li>O arquivo temporário expira em 15 minutos.</li>
+    </ul>
+    <div class="alert alert-warn small">
+      Tentativas restantes: <strong>{{ tentativas_restantes }}</strong>.
+      Após o limite, será necessário enviar o PDF novamente.
+    </div>
+  </div>
+</div>
+{% endblock %}

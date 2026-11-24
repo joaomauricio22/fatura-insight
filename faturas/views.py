@@ -1,8 +1,12 @@
 from __future__ import annotations
 
+import re
+import time
 from decimal import Decimal
+from pathlib import Path
 
 from django.contrib import messages
+from django.conf import settings
 from django.core.paginator import Paginator
 from django.db.models import Count, Q, Sum
 from django.http import HttpResponseRedirect
@@ -12,8 +16,8 @@ from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
-from .domain.valores import formatar_moeda
 from .forms import (
+    CORES_PESSOA,
     CartaoForm,
     CategoriaForm,
     FaturaCabecalhoForm,
@@ -21,13 +25,57 @@ from .forms import (
     PagamentoForm,
     PessoaForm,
     RegraForm,
+    SenhaPdfForm,
 )
 from .models import Cartao, Categoria, Fatura, Lancamento, Pagamento, Pessoa, Rateio, Regra
-from .parsers.base import ErroImportacao
+from .parsers.base import ErroImportacao, PdfProtegido
 from .services.categorizacao import aplicar_regras_em_lote
-from .services.importacao import FaturaDuplicada, importar_pdf
+from .services.importacao import (
+    FaturaDuplicada,
+    importar_pdf_de_caminho,
+    limpar_temporarios_antigos,
+    salvar_pdf_temporario,
+)
+from .services.senhas import (
+    esquecer_senha_banco as remover_senha_banco,
+    listar_bancos_com_senha,
+)
 
 ZERO = Decimal("0")
+SESSION_PDF_PENDENTE = "pdf_pendente"
+PRAZO_PDF_PENDENTE_SEGUNDOS = 15 * 60
+MAX_TENTATIVAS_SENHA = 5
+PADRAO_TOKEN_PDF = re.compile(r"^[A-Za-z0-9_-]{43}$")
+
+
+def _caminho_pdf_pendente(token: str):
+    if not PADRAO_TOKEN_PDF.fullmatch(token):
+        return None
+    return Path(settings.BASE_DIR) / "dados" / "tmp" / f"{token}.pdf"
+
+
+def _descartar_pdf_pendente(request) -> None:
+    dados = request.session.get(SESSION_PDF_PENDENTE)
+    if dados:
+        caminho = _caminho_pdf_pendente(dados.get("token", ""))
+        if caminho is not None:
+            caminho.unlink(missing_ok=True)
+    request.session.pop(SESSION_PDF_PENDENTE, None)
+
+
+def _obter_pdf_pendente(request):
+    dados = request.session.get(SESSION_PDF_PENDENTE)
+    if not dados:
+        return None
+    criado_em = float(dados.get("criado_em", 0))
+    if time.time() - criado_em > PRAZO_PDF_PENDENTE_SEGUNDOS:
+        _descartar_pdf_pendente(request)
+        return None
+    caminho = _caminho_pdf_pendente(dados.get("token", ""))
+    if caminho is None or not caminho.is_file():
+        _descartar_pdf_pendente(request)
+        return None
+    return dados, caminho
 
 
 def _redirecionar_seguro(
@@ -95,27 +143,142 @@ def dashboard(request):
 
 
 def importar(request):
+    limpar_temporarios_antigos()
     form = ImportarFaturaForm(request.POST or None, request.FILES or None)
     if request.method == "POST" and form.is_valid():
+        _descartar_pdf_pendente(request)
         try:
-            fatura = importar_pdf(
-                form.cleaned_data["arquivo"],
-                senha=form.cleaned_data.get("senha") or None,
-                cartao=form.cleaned_data.get("cartao"),
+            caminho, token, hash_arquivo = salvar_pdf_temporario(
+                form.cleaned_data["arquivo"]
             )
-        except FaturaDuplicada as exc:
-            messages.warning(request, str(exc))
-            return redirect("fatura_detalhe", pk=exc.fatura_id)
         except ErroImportacao as exc:
             messages.error(request, str(exc))
         else:
+            try:
+                fatura = importar_pdf_de_caminho(
+                    caminho,
+                    senha=form.cleaned_data.get("senha") or None,
+                    cartao=form.cleaned_data.get("cartao"),
+                    hash_sha256=hash_arquivo,
+                    lembrar_senha=form.cleaned_data.get("lembrar_senha", False),
+                )
+            except FaturaDuplicada as exc:
+                caminho.unlink(missing_ok=True)
+                messages.warning(request, str(exc))
+                return redirect("fatura_detalhe", pk=exc.fatura_id)
+            except PdfProtegido:
+                request.session[SESSION_PDF_PENDENTE] = {
+                    "token": token,
+                    "nome": form.cleaned_data["arquivo"].name,
+                    "cartao_id": (
+                        form.cleaned_data["cartao"].pk
+                        if form.cleaned_data.get("cartao")
+                        else None
+                    ),
+                    "hash_sha256": hash_arquivo,
+                    "criado_em": time.time(),
+                    "tentativas": 0,
+                }
+                return redirect("informar_senha_pdf")
+            except ErroImportacao as exc:
+                caminho.unlink(missing_ok=True)
+                messages.error(request, str(exc))
+            else:
+                caminho.unlink(missing_ok=True)
+                messages.success(
+                    request,
+                    "Fatura importada. Confira os dados e os lançamentos antes de confirmar.",
+                )
+                return redirect("revisar_fatura", pk=fatura.pk)
+
+    contexto = {
+        "form": form,
+        "senhas_salvas": listar_bancos_com_senha(),
+    }
+    return render(request, "faturas/importar.html", contexto)
+
+
+def informar_senha_pdf(request):
+    pendente = _obter_pdf_pendente(request)
+    if pendente is None:
+        messages.warning(
+            request,
+            "O PDF pendente expirou ou não está mais disponível. Envie o arquivo novamente.",
+        )
+        return redirect("importar")
+
+    dados, caminho = pendente
+    form = SenhaPdfForm(request.POST or None)
+
+    if request.method == "POST" and form.is_valid():
+        cartao = (
+            Cartao.objects.filter(pk=dados.get("cartao_id"), ativo=True).first()
+            if dados.get("cartao_id")
+            else None
+        )
+        try:
+            fatura = importar_pdf_de_caminho(
+                caminho,
+                senha=form.cleaned_data["senha"],
+                cartao=cartao,
+                hash_sha256=dados.get("hash_sha256"),
+                lembrar_senha=form.cleaned_data.get("lembrar_senha", False),
+            )
+        except PdfProtegido:
+            tentativas = int(dados.get("tentativas", 0)) + 1
+            if tentativas >= MAX_TENTATIVAS_SENHA:
+                _descartar_pdf_pendente(request)
+                messages.error(
+                    request,
+                    "Número máximo de tentativas atingido. Envie o PDF novamente.",
+                )
+                return redirect("importar")
+            dados["tentativas"] = tentativas
+            request.session[SESSION_PDF_PENDENTE] = dados
+            form.add_error("senha", "Senha incorreta. Confira e tente novamente.")
+        except FaturaDuplicada as exc:
+            _descartar_pdf_pendente(request)
+            messages.warning(request, str(exc))
+            return redirect("fatura_detalhe", pk=exc.fatura_id)
+        except ErroImportacao as exc:
+            _descartar_pdf_pendente(request)
+            messages.error(request, str(exc))
+            return redirect("importar")
+        else:
+            _descartar_pdf_pendente(request)
             messages.success(
                 request,
                 "Fatura importada. Confira os dados e os lançamentos antes de confirmar.",
             )
             return redirect("revisar_fatura", pk=fatura.pk)
 
-    return render(request, "faturas/importar.html", {"form": form})
+    tentativas = int(dados.get("tentativas", 0))
+    contexto = {
+        "form": form,
+        "nome_arquivo": dados.get("nome", "PDF"),
+        "cartao": (
+            Cartao.objects.filter(pk=dados.get("cartao_id")).first()
+            if dados.get("cartao_id")
+            else None
+        ),
+        "tentativas_restantes": MAX_TENTATIVAS_SENHA - tentativas,
+    }
+    return render(request, "faturas/senha_pdf.html", contexto)
+
+
+@require_POST
+def cancelar_senha_pdf(request):
+    _descartar_pdf_pendente(request)
+    messages.info(request, "Importação cancelada. O arquivo temporário foi removido.")
+    return redirect("importar")
+
+
+@require_POST
+def esquecer_senha_banco(request, banco: str):
+    nome = dict(Cartao.BANCOS).get(banco, banco)
+    remover_senha_banco(banco)
+    messages.info(request, f"Senha salva do {nome} removida.")
+    return redirect("importar")
 
 
 def revisar_fatura(request, pk: int):
@@ -413,6 +576,15 @@ def excluir_categoria(request, pk: int):
     return redirect("categorias")
 
 
+def _contexto_pessoas(form, pessoa_em_edicao=None):
+    return {
+        "form": form,
+        "pessoas": Pessoa.objects.annotate(qtd=Count("rateios")),
+        "paleta_cores": CORES_PESSOA,
+        "pessoa_em_edicao": pessoa_em_edicao,
+    }
+
+
 def pessoas(request):
     form = PessoaForm(request.POST or None)
     if request.method == "POST" and form.is_valid():
@@ -420,11 +592,22 @@ def pessoas(request):
         messages.success(request, "Pessoa cadastrada.")
         return redirect("pessoas")
 
-    contexto = {
-        "form": form,
-        "pessoas": Pessoa.objects.annotate(qtd=Count("rateios")),
-    }
-    return render(request, "faturas/pessoas.html", contexto)
+    return render(request, "faturas/pessoas.html", _contexto_pessoas(form))
+
+
+def editar_pessoa(request, pk: int):
+    pessoa = get_object_or_404(Pessoa, pk=pk)
+    form = PessoaForm(request.POST or None, instance=pessoa)
+    if request.method == "POST" and form.is_valid():
+        form.save()
+        messages.success(request, "Pessoa atualizada.")
+        return redirect("pessoas")
+
+    return render(
+        request,
+        "faturas/pessoas.html",
+        _contexto_pessoas(form, pessoa_em_edicao=pessoa),
+    )
 
 
 @require_POST

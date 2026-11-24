@@ -46,7 +46,6 @@ class Categoria(models.Model):
 class Cartao(models.Model):
     BANCOS = [
         ("nubank", "Nubank"),
-        ("mercadopago", "Mercado Pago"),
         ("itau", "Itaú"),
         ("outro", "Outro"),
     ]
@@ -76,6 +75,21 @@ class Cartao(models.Model):
         if self.final:
             return f"{self.nome} •••• {self.final}"
         return self.nome
+
+
+class SenhaBanco(models.Model):
+    """Senha de PDF protegido, guardada criptografada por banco."""
+
+    banco = models.CharField(max_length=20, choices=Cartao.BANCOS, unique=True)
+    senha_criptografada = models.BinaryField()
+    atualizado_em = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = "senha de banco"
+        verbose_name_plural = "senhas de bancos"
+
+    def __str__(self) -> str:
+        return self.get_banco_display()
 
 
 class Fatura(models.Model):

@@ -33,14 +33,44 @@
     </ol>
 
     <div class="alert alert-info small mt-12">
-      <strong>Bancos suportados:</strong> Nubank (completo).
-      Mercado Pago e Itaú já são reconhecidos, mas os layouts ainda estão em desenvolvimento.
+      <strong>Bancos suportados:</strong> Nubank e Itaú.
     </div>
 
     <div class="alert alert-warn small">
-      <strong>PDF protegido?</strong> Algumas faturas pedem senha. Informe no campo acima;
-      a senha não é armazenada.
+      <strong>PDF protegido?</strong> Informe a senha acima ou na tela seguinte.
+      Você pode optar por salvá-la criptografada para as próximas faturas do mesmo banco.
     </div>
   </div>
 </div>
+
+{% if senhas_salvas %}
+  <div class="card mt-16">
+    <div class="card-header">
+      <div>
+        <h2 class="card-title">Senhas salvas neste computador</h2>
+        <p class="card-subtitle">Os valores não são exibidos. Remova quando não precisar mais.</p>
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>Banco</th><th class="right">Ação</th></tr>
+        </thead>
+        <tbody>
+          {% for senha in senhas_salvas %}
+            <tr>
+              <td>{{ senha.nome }}</td>
+              <td class="right">
+                <form method="post" action="{% url 'esquecer_senha_banco' senha.banco %}" onsubmit="return confirm('Remover a senha salva deste banco?');">
+                  {% csrf_token %}
+                  <button class="btn btn-danger btn-sm" type="submit">Esquecer senha</button>
+                </form>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+{% endif %}
 {% endblock %}

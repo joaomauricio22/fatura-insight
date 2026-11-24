@@ -15,10 +15,16 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import os
 import re
 from pathlib import Path
 
 import pdfplumber
+
+try:
+    from dotenv import load_dotenv
+except ImportError:  # pragma: no cover
+    load_dotenv = None
 
 
 def slugify(path: Path) -> str:
@@ -34,7 +40,20 @@ def main() -> None:
         action="store_true",
         help="Também exporta as palavras com coordenadas (CSV).",
     )
+    parser.add_argument(
+        "--senha-env",
+        help="Nome da variável de ambiente contendo a senha do PDF (ex.: ITAU_PDF_SENHA).",
+    )
     args = parser.parse_args()
+
+    if load_dotenv is not None:
+        load_dotenv(Path(__file__).resolve().parents[1] / ".env")
+
+    senha = None
+    if args.senha_env:
+        senha = os.environ.get(args.senha_env)
+        if not senha:
+            raise SystemExit(f"Variável de ambiente não encontrada: {args.senha_env}")
 
     if not args.pdf.is_file():
         raise SystemExit(f"Arquivo não encontrado: {args.pdf}")
@@ -45,7 +64,7 @@ def main() -> None:
 
     meta: dict = {"arquivo": str(args.pdf), "slug": slug, "paginas": []}
 
-    with pdfplumber.open(args.pdf) as pdf:
+    with pdfplumber.open(args.pdf, password=senha or "") as pdf:
         for numero, page in enumerate(pdf.pages, start=1):
             texto = page.extract_text() or ""
             layout = page.extract_text(layout=True) or ""

@@ -1,11 +1,28 @@
 from __future__ import annotations
 
+import re
+
 from django import forms
 from django.utils import timezone
 
 from .models import Cartao, Categoria, Fatura, Pagamento, Pessoa, Regra
 
 _DATA = forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d")
+
+CORES_PESSOA = [
+    ("Azul", "#2563eb"),
+    ("Índigo", "#4f46e5"),
+    ("Violeta", "#7c3aed"),
+    ("Rosa", "#db2777"),
+    ("Vermelho", "#dc2626"),
+    ("Laranja", "#ea580c"),
+    ("Âmbar", "#d97706"),
+    ("Verde", "#16a34a"),
+    ("Esmeralda", "#059669"),
+    ("Turquesa", "#0d9488"),
+    ("Ciano", "#0891b2"),
+    ("Ardósia", "#475569"),
+]
 
 
 class ImportarFaturaForm(forms.Form):
@@ -22,8 +39,14 @@ class ImportarFaturaForm(forms.Form):
     senha = forms.CharField(
         required=False,
         label="Senha do PDF",
-        widget=forms.PasswordInput,
+        widget=forms.PasswordInput(attrs={"autocomplete": "current-password"}),
         help_text="Preencha apenas se o PDF estiver protegido por senha.",
+    )
+    lembrar_senha = forms.BooleanField(
+        required=False,
+        initial=True,
+        label="Salvar senha para as próximas faturas deste banco",
+        help_text="A senha fica criptografada neste computador e não é exibida.",
     )
 
     def clean_arquivo(self):
@@ -33,6 +56,21 @@ class ImportarFaturaForm(forms.Form):
         if arquivo.size > 20 * 1024 * 1024:
             raise forms.ValidationError("O arquivo é muito grande (limite de 20 MB).")
         return arquivo
+
+
+class SenhaPdfForm(forms.Form):
+    senha = forms.CharField(
+        label="Senha do PDF",
+        widget=forms.PasswordInput(
+            attrs={"autocomplete": "current-password", "autofocus": True}
+        ),
+    )
+    lembrar_senha = forms.BooleanField(
+        required=False,
+        initial=True,
+        label="Salvar senha para as próximas faturas deste banco",
+        help_text="A senha fica criptografada neste computador e não é exibida.",
+    )
 
 
 class FaturaCabecalhoForm(forms.ModelForm):
@@ -87,7 +125,35 @@ class PessoaForm(forms.ModelForm):
     class Meta:
         model = Pessoa
         fields = ["nome", "cor"]
-        widgets = {"cor": forms.TextInput(attrs={"type": "color"})}
+        widgets = {
+            "cor": forms.TextInput(
+                attrs={
+                    "type": "text",
+                    "placeholder": "#2563eb",
+                    "maxlength": 7,
+                    "class": "color-hex",
+                }
+            )
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if not self.instance.pk:
+            usadas = set(Pessoa.objects.values_list("cor", flat=True))
+            self.initial["cor"] = next(
+                (cor for _, cor in CORES_PESSOA if cor not in usadas),
+                "#475569",
+            )
+
+    def clean_cor(self):
+        valor = self.cleaned_data["cor"].strip()
+        if not valor.startswith("#"):
+            valor = f"#{valor}"
+        if not re.fullmatch(r"#[0-9a-fA-F]{6}", valor):
+            raise forms.ValidationError(
+                "Informe uma cor hexadecimal com 6 dígitos, por exemplo #2563eb."
+            )
+        return valor.lower()
 
 
 class CartaoForm(forms.ModelForm):

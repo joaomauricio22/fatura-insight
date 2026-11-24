@@ -47,16 +47,34 @@ Abra <http://127.0.0.1:8000>.
 5. **Acompanhar**: o painel mostra faturas, atrasos, encargos estimados e totais
    por categoria/pessoa.
 
+### PDFs protegidos por senha
+
+- Você pode informar a senha no upload ou na tela dedicada que aparece depois.
+- Se errar, não precisa reenviar o arquivo: o PDF fica temporário por 15 minutos,
+  com limite de 5 tentativas.
+- A opção **“Salvar senha para as próximas faturas deste banco”** guarda a senha
+  criptografada no banco local. Nas importações seguintes, o app tenta a senha
+  salva automaticamente.
+- A senha nunca é exibida na interface e pode ser removida na tela de importação.
+- A criptografia usa `DJANGO_SECRET_KEY`; se essa chave for alterada, as senhas
+  salvas precisam ser informadas novamente.
+- Para inspecionar um PDF protegido pelo script, use uma variável de ambiente:
+
+```cmd
+set ITAU_PDF_SENHA=senha_do_pdf
+.venv\Scripts\python scripts\inspecionar_pdf.py dados\exemplos\itau-2026-10.pdf --senha-env ITAU_PDF_SENHA --words
+```
+
 ## Bancos suportados
 
 | Banco | Status |
 | --- | --- |
 | Nubank | Parser completo, validado com fatura real |
-| Mercado Pago | Reconhecido, parser pendente (PDF de exemplo protegido por senha) |
-| Itaú | Reconhecido, parser pendente (falta fatura de exemplo) |
+| Itaú | Parser completo, validado com faturas reais de 2025 e 2026 |
 
-Se o banco não for reconhecido, a importação falha com uma mensagem clara em vez
-de gravar dados errados. O cadastro manual continua disponível pelo admin.
+Mercado Pago foi retirado do escopo. Se o banco não for reconhecido, a importação
+falha com uma mensagem clara em vez de gravar dados errados. O cadastro manual
+continua disponível pelo admin.
 
 ## Como os encargos são estimados
 
@@ -79,12 +97,13 @@ de gravar dados errados. O cadastro manual continua disponível pelo admin.
 config/                 configuração Django
 faturas/
   domain/               regras puras (sem Django): valores, juros, reconciliação, tipos
-  parsers/              adaptadores por banco (base, nubank, mercadopago, itau)
-  services/             importação de PDF e aplicação de regras
-  models.py             persistência (Fatura, Lancamento, Rateio, ...)
+  parsers/              adaptadores por banco (base, nubank, itau)
+  services/             importação de PDF, senhas criptografadas e regras
+  models.py             persistência (Fatura, Lancamento, Rateio, SenhaBanco, ...)
   views.py, forms.py    camada web
   templates/            telas
 static/css/app.css      estilo próprio, sem CDN
+static/js/app.js       interações leves (seletor de cor e auto-submit)
 dados/                  PDFs, mídia e textos extraídos (ignorado pelo git)
 scripts/                inspeção de PDF e smoke test
 ```
@@ -98,8 +117,9 @@ por uma API ou aplicativo móvel no futuro.
 .venv\Scripts\python -m pytest
 ```
 
-Os testes cobrem parsing de valores/datas, cálculo de juros, parser do Nubank,
-reconciliação, importação do PDF real e as telas principais.
+Os testes cobrem parsing de valores/datas, cálculo de juros, parsers do Nubank e
+Itaú, reconciliação, fluxo de senha com token, senhas criptografadas, edição de
+pessoas e as telas principais.
 
 Smoke test com o PDF de exemplo:
 
@@ -116,6 +136,6 @@ Smoke test com o PDF de exemplo:
 ## Limitações conhecidas
 
 - Faturas digitalizadas (imagem) não são suportadas; seria necessário OCR.
-- O parser do Mercado Pago depende de uma fatura de exemplo sem senha.
-- O parser do Itaú ainda não foi implementado.
+- O parser do Itaú foi validado nos layouts de 2025 e 2026; variações muito
+  diferentes podem exigir ajustes.
 - A data de pagamento considerada é a do último pagamento registrado.

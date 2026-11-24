@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import re
 from abc import ABC, abstractmethod
+from collections.abc import Callable
 from pathlib import Path
 
 import pdfplumber
@@ -45,10 +47,33 @@ class ParserFatura(ABC):
         return f"{self.nome} v{self.versao}"
 
 
+def _extrair_texto_pagina(pagina) -> str:
+    """Extrai texto separando colunas nas páginas de detalhe do Itaú.
+
+    O Itaú mistura tabelas e textos informativos na mesma linha. Sem a separação,
+    ``extract_text()`` intercala a coluna esquerda com a direita e o parser perde
+    lançamentos. A divisão em 345 pt funciona nas faturas A4 analisadas.
+    """
+    texto = pagina.extract_text() or ""
+    compacto = re.sub(r"\s+", "", texto).lower()
+    marcadores = (
+        "lançamentos:comprasesaques",
+        "encargoscobradosnestafatura",
+        "limitesdecrédito",
+    )
+    if not any(marcador in compacto for marcador in marcadores):
+        return texto
+
+    divisoria = min(345.0, pagina.width * 0.6)
+    esquerda = pagina.crop((0, 0, divisoria, pagina.height)).extract_text() or ""
+    direita = pagina.crop((divisoria, 0, pagina.width, pagina.height)).extract_text() or ""
+    return f"{esquerda}\n{direita}"
+
+
 def extrair_texto_pdf(caminho: str | Path, senha: str | None = None) -> list[str]:
     try:
         with pdfplumber.open(caminho, password=senha or "") as pdf:
-            return [(pagina.extract_text() or "") for pagina in pdf.pages]
+            return [_extrair_texto_pagina(pagina) for pagina in pdf.pages]
     except Exception as exc:  # pdfminer levanta exceções variadas
         mensagem = str(exc)
         if "password" in mensagem.lower():
@@ -76,8 +101,7 @@ def detectar_parser(
             melhor_pontuacao = pontuacao
     if melhor is None:
         raise BancoNaoSuportado(
-            "Não reconheci o banco deste PDF. Por enquanto há suporte a Nubank; "
-            "Mercado Pago e Itaú estão em desenvolvimento."
+            "Não reconheci o banco deste PDF. Por enquanto há suporte a Nubank e Itaú."
         )
     return melhor
 
@@ -86,6 +110,7 @@ def extrair_pdf(
     caminho: str | Path,
     senha: str | None,
     parsers: list[type[ParserFatura]],
+    on_banco_detectado: Callable[[str], None] | None = None,
 ) -> tuple[FaturaExtraida, ParserFatura]:
     paginas = extrair_texto_pdf(caminho, senha=senha)
     if not any(pagina.strip() for pagina in paginas):
@@ -95,6 +120,8 @@ def extrair_pdf(
         )
 
     parser_cls = detectar_parser(paginas, parsers)
+    if on_banco_detectado is not None:
+        on_banco_detectado(parser_cls.banco)
     parser = parser_cls()
     try:
         fatura = parser.extrair(paginas)

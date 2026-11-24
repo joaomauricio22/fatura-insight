@@ -20,16 +20,19 @@
         </thead>
         <tbody>
           {% for pessoa in pessoas %}
-            <tr>
+            <tr{% if pessoa_em_edicao and pessoa_em_edicao.pk == pessoa.pk %} class="row-editing"{% endif %}>
               <td>
-                <span class="tag"><span class="dot" style="background: {{ pessoa.cor }}"></span>{{ pessoa.nome }}</span>
+                <span class="tag" title="{{ pessoa.cor }}"><span class="dot" style="background: {{ pessoa.cor }}"></span>{{ pessoa.nome }}</span>
               </td>
               <td class="right">{{ pessoa.qtd }}</td>
               <td class="right">
-                <form method="post" action="{% url 'excluir_pessoa' pessoa.pk %}" onsubmit="return confirm('Excluir {{ pessoa.nome }}?');">
-                  {% csrf_token %}
-                  <button class="btn btn-danger btn-sm" type="submit">Excluir</button>
-                </form>
+                <div class="actions">
+                  <a class="btn btn-ghost btn-sm" href="{% url 'editar_pessoa' pessoa.pk %}">Editar</a>
+                  <form method="post" action="{% url 'excluir_pessoa' pessoa.pk %}" onsubmit="return confirm('Excluir {{ pessoa.nome }}?');">
+                    {% csrf_token %}
+                    <button class="btn btn-danger btn-sm" type="submit">Excluir</button>
+                  </form>
+                </div>
               </td>
             </tr>
           {% empty %}
@@ -42,12 +45,18 @@
   </div>
 
   <div class="card">
-    <h2 class="card-title mb-16">Nova pessoa</h2>
+    <h2 class="card-title mb-16">{% if pessoa_em_edicao %}Editar pessoa{% else %}Nova pessoa{% endif %}</h2>
+    {% if pessoa_em_edicao %}
+      <p class="card-subtitle mb-16">As alterações aparecem em todos os lançamentos desta pessoa.</p>
+    {% endif %}
     <form method="post">
       {% csrf_token %}
       {% include "faturas/_form.html" %}
       <div class="form-actions">
-        <button class="btn btn-primary" type="submit">Cadastrar pessoa</button>
+        <button class="btn btn-primary" type="submit">{% if pessoa_em_edicao %}Salvar alterações{% else %}Cadastrar pessoa{% endif %}</button>
+        {% if pessoa_em_edicao %}
+          <a class="btn btn-ghost" href="{% url 'pessoas' %}">Cancelar edição</a>
+        {% endif %}
       </div>
     </form>
   </div>

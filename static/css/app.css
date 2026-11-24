@@ -748,6 +748,91 @@ details summary {
   margin: 0;
 }
 
+/* ------------------------------------------------------------ seletor de cor */
+.color-picker {
+  margin-top: 2px;
+}
+
+.color-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.color-controls .color-hex {
+  flex: 1;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  text-transform: lowercase;
+}
+
+.color-controls input[type="color"] {
+  width: 46px;
+  height: 40px;
+  flex: 0 0 46px;
+  padding: 3px;
+  cursor: pointer;
+}
+
+.color-swatches {
+  display: grid;
+  grid-template-columns: repeat(6, 32px);
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.color-swatch {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 2px solid #ffffff;
+  border-radius: 50%;
+  background: var(--swatch);
+  box-shadow: 0 0 0 1px var(--border);
+  color: #ffffff;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  font-size: 14px;
+  font-weight: 800;
+  line-height: 1;
+  text-shadow: 0 1px 2px rgba(15, 23, 42, 0.65);
+  transition: transform 0.12s, box-shadow 0.12s;
+}
+
+.color-swatch:hover {
+  transform: scale(1.08);
+}
+
+.color-swatch:focus-visible {
+  outline: 3px solid var(--primary-soft);
+  outline-offset: 3px;
+}
+
+.color-swatch span {
+  opacity: 0;
+}
+
+.color-swatch.is-selected {
+  box-shadow: 0 0 0 3px var(--primary-soft), 0 0 0 4px var(--swatch);
+}
+
+.color-swatch.is-selected span {
+  opacity: 1;
+}
+
+.color-preview {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.row-editing {
+  background: var(--primary-soft);
+}
+
 /* ------------------------------------------------------------------- tags */
 .tag {
   display: inline-flex;

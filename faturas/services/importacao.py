@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import hashlib
-import uuid
+import secrets
+import time
 from pathlib import Path
 
 from django.conf import settings
@@ -13,8 +14,9 @@ from django.db import transaction
 from ..domain.reconciliacao import reconciliar
 from ..models import Cartao, Fatura, Lancamento, Pessoa, Rateio, Regra
 from ..parsers import extrair
-from ..parsers.base import ErroImportacao
+from ..parsers.base import ErroImportacao, PdfProtegido
 from .categorizacao import aplicar_regras
+from .senhas import obter_senha_banco, obter_senhas_salvas, salvar_senha_banco
 
 
 class FaturaDuplicada(ErroImportacao):
@@ -23,6 +25,36 @@ class FaturaDuplicada(ErroImportacao):
         super().__init__(
             f"Esta fatura já foi importada em {fatura.criado_em:%d/%m/%Y às %H:%M}."
         )
+
+
+def _tmp_dir() -> Path:
+    diretorio = Path(settings.BASE_DIR) / "dados" / "tmp"
+    diretorio.mkdir(parents=True, exist_ok=True)
+    return diretorio
+
+
+def salvar_pdf_temporario(arquivo) -> tuple[Path, str, str]:
+    """Salva o upload com nome aleatório e devolve caminho, token e hash."""
+    conteudo = arquivo.read()
+    if not conteudo:
+        raise ErroImportacao("O arquivo enviado está vazio.")
+
+    token = secrets.token_urlsafe(32)
+    caminho = _tmp_dir() / f"{token}.pdf"
+    caminho.write_bytes(conteudo)
+    hash_arquivo = hashlib.sha256(conteudo).hexdigest()
+    return caminho, token, hash_arquivo
+
+
+def limpar_temporarios_antigos(minutos: int = 30) -> None:
+    """Remove PDFs pendentes abandonados há mais de ``minutos`` minutos."""
+    limite = time.time() - minutos * 60
+    for arquivo in _tmp_dir().glob("*.pdf"):
+        try:
+            if arquivo.stat().st_mtime < limite:
+                arquivo.unlink(missing_ok=True)
+        except OSError:
+            continue
 
 
 def _titulo(nome: str) -> str:
@@ -60,31 +92,116 @@ def _garantir_pessoa_titular(extraida, cartao: Cartao) -> None:
         cartao.save(update_fields=["pessoa_padrao"])
 
 
-@transaction.atomic
+def _candidatas_senha(senha: str | None, cartao: Cartao | None) -> list[str | None]:
+    if senha:
+        return [senha]
+
+    candidatas: list[str | None] = [None]
+    if cartao is not None:
+        salva = obter_senha_banco(cartao.banco)
+        if salva:
+            candidatas.append(salva)
+    candidatas.extend(senha for _, senha in obter_senhas_salvas())
+
+    # Remove duplicatas sem alterar a ordem (None primeiro).
+    vistas: set[str | None] = set()
+    unicas: list[str | None] = []
+    for candidata in candidatas:
+        if candidata not in vistas:
+            vistas.add(candidata)
+            unicas.append(candidata)
+    return unicas
+
+
+def _extrair_com_senhas(
+    caminho: Path,
+    senha: str | None,
+    cartao: Cartao | None,
+    lembrar_senha: bool,
+):
+    ultimo_erro: PdfProtegido | None = None
+    for candidata in _candidatas_senha(senha, cartao):
+        def on_banco_detectado(banco: str, senha_usada=candidata) -> None:
+            if lembrar_senha and senha_usada:
+                salvar_senha_banco(banco, senha_usada)
+
+        try:
+            return extrair(
+                caminho,
+                senha=candidata,
+                on_banco_detectado=on_banco_detectado,
+            )
+        except PdfProtegido as exc:
+            ultimo_erro = exc
+
+    if ultimo_erro is not None:
+        raise ultimo_erro
+    raise PdfProtegido(
+        "Este PDF está protegido por senha. Informe a senha para importar a fatura."
+    )
+
+
 def importar_pdf(
     arquivo,
     senha: str | None = None,
     cartao: Cartao | None = None,
+    lembrar_senha: bool = False,
 ) -> Fatura:
-    conteudo = arquivo.read()
+    """Compatibilidade para importação direta de um arquivo enviado."""
+    caminho, _, hash_arquivo = salvar_pdf_temporario(arquivo)
+    try:
+        return importar_pdf_de_caminho(
+            caminho,
+            senha=senha,
+            cartao=cartao,
+            hash_sha256=hash_arquivo,
+            lembrar_senha=lembrar_senha,
+        )
+    finally:
+        caminho.unlink(missing_ok=True)
+
+
+def importar_pdf_de_caminho(
+    caminho: str | Path,
+    senha: str | None = None,
+    cartao: Cartao | None = None,
+    hash_sha256: str | None = None,
+    lembrar_senha: bool = False,
+) -> Fatura:
+    """Importa um PDF já salvo temporariamente (fluxo com token)."""
+    caminho = Path(caminho)
+    conteudo = caminho.read_bytes()
     if not conteudo:
         raise ErroImportacao("O arquivo enviado está vazio.")
 
-    hash_arquivo = hashlib.sha256(conteudo).hexdigest()
+    hash_arquivo = hash_sha256 or hashlib.sha256(conteudo).hexdigest()
     existente = Fatura.objects.filter(hash_sha256=hash_arquivo).first()
     if existente is not None:
         raise FaturaDuplicada(existente)
 
-    tmp_dir = Path(settings.BASE_DIR) / "dados" / "tmp"
-    tmp_dir.mkdir(parents=True, exist_ok=True)
-    caminho_tmp = tmp_dir / f"{uuid.uuid4().hex}.pdf"
-    caminho_tmp.write_bytes(conteudo)
+    extraida, parser = _extrair_com_senhas(
+        caminho,
+        senha=senha,
+        cartao=cartao,
+        lembrar_senha=lembrar_senha,
+    )
+    return _persistir_importacao(
+        extraida,
+        parser,
+        conteudo,
+        hash_arquivo,
+        cartao,
+    )
 
-    try:
-        extraida, parser = extrair(caminho_tmp, senha=senha)
-    finally:
-        caminho_tmp.unlink(missing_ok=True)
 
+@transaction.atomic
+def _persistir_importacao(
+    extraida,
+    parser,
+    conteudo: bytes,
+    hash_arquivo: str,
+    cartao: Cartao | None,
+) -> Fatura:
     cartao = _cartao_padrao(extraida, cartao)
     _garantir_pessoa_titular(extraida, cartao)
 
