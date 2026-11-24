@@ -223,3 +223,27 @@ Lançamentos produtos e serviços 0,00
     assert compras[1].estabelecimento == "Loja B"
     assert compras[1].final_cartao == "4362"
     assert reconciliar(fatura).ok
+
+
+def test_encargos_continuam_na_pagina_seguinte():
+    pagina_3a = """
+Encargoscobradosnestafatura
+Jurosdorotativo 15,60% 60,87
+Jurosdemora 1,00%am 0,57
+"""
+    pagina_3b = """
+Multaporatraso 2,00% 11,47
+IOFdefinanciamento (0,38%+0,00820%a.d.) 2,97
+TotaldeencargosemR$ 75,88
+JurosMáximosdocontrato 15,10%am 453,46%aa
+"""
+    fatura = ItauParser().extrair(
+        [PAGINA_1_2025, PAGINA_2_2025, pagina_3a, pagina_3b]
+    )
+    encargos = [
+        item for item in fatura.lancamentos if item.secao == "Encargos"
+    ]
+
+    assert len(encargos) == 4
+    assert sum((item.valor for item in encargos), Decimal("0")) == Decimal("75.88")
+    assert reconciliar(fatura).ok

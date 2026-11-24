@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import re
 from datetime import date
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from uuid import uuid4
 
 from django.db import models
@@ -10,7 +10,7 @@ from django.db.models import Sum
 from django.utils import timezone
 
 from .domain.juros import EntradaJuros, ResultadoJuros, calcular, projetar
-from .domain.valores import MESES_NOME
+from .domain.valores import MESES_NOME, formatar_moeda
 
 ZERO = Decimal("0")
 
@@ -163,6 +163,7 @@ class Fatura(models.Model):
     status = models.CharField(max_length=20, choices=STATUS, default="revisao")
     confianca = models.FloatField(default=0)
     avisos = models.JSONField(default=list, blank=True)
+    secoes_impressas = models.JSONField(default=list, blank=True)
 
     criado_em = models.DateTimeField(auto_now_add=True)
     atualizado_em = models.DateTimeField(auto_now=True)
@@ -241,6 +242,31 @@ class Fatura(models.Model):
     @property
     def reconciliado(self) -> bool:
         return self.valor_total is not None and abs(self.diferenca_reconciliacao) <= Decimal("0.05")
+
+    def avisos_reconciliacao_secoes(self) -> list[str]:
+        """Confere os subtotais impressos contra os lançamentos atuais."""
+        avisos: list[str] = []
+        for secao in self.secoes_impressas:
+            nome = secao.get("nome")
+            valor_impresso = secao.get("subtotal")
+            if not nome or valor_impresso is None:
+                continue
+            try:
+                subtotal = Decimal(str(valor_impresso))
+            except (InvalidOperation, ValueError):
+                continue
+            soma = (
+                self.lancamentos.filter(secao=nome).aggregate(total=Sum("valor"))[
+                    "total"
+                ]
+                or ZERO
+            )
+            if abs(subtotal - soma) > Decimal("0.05"):
+                avisos.append(
+                    f"Seção “{nome}”: subtotal impresso {formatar_moeda(subtotal)}, "
+                    f"lançamentos somam {formatar_moeda(soma)}."
+                )
+        return avisos
 
     # ---------------------------------------------------------------------- juros
     def _entrada_juros(self, hoje: date | None = None) -> EntradaJuros | None:

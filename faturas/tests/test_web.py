@@ -192,6 +192,66 @@ def test_pdf_so_e_baixado_com_token_valido(tmp_path, settings):
 
 
 @pytest.mark.django_db
+def test_download_migra_pdf_do_local_antigo(tmp_path, settings):
+    settings.BASE_DIR = tmp_path
+    settings.MEDIA_ROOT = tmp_path / "privado"
+    fatura = Fatura.objects.create(
+        competencia="2026-11",
+        banco_detectado="itau",
+        valor_total=Decimal("100.00"),
+        arquivo="faturas/antigo.pdf",
+    )
+    antigo = tmp_path / "dados" / "media" / "faturas" / "antigo.pdf"
+    antigo.parent.mkdir(parents=True)
+    antigo.write_bytes(b"%PDF-antigo")
+
+    cliente = Client(SERVER_NAME="localhost")
+    resposta = cliente.get(
+        reverse("baixar_fatura", args=[fatura.pk, fatura.token_arquivo])
+    )
+
+    assert resposta.status_code == 200
+    assert b"".join(resposta.streaming_content) == b"%PDF-antigo"
+    assert not antigo.exists()
+    assert (tmp_path / "privado" / "faturas" / "antigo.pdf").is_file()
+
+
+@pytest.mark.django_db
+def test_divergencia_por_secao_aparece_mesmo_com_total_correto(client):
+    fatura = Fatura.objects.create(
+        competencia="2026-11",
+        banco_detectado="itau",
+        valor_total=Decimal("100.00"),
+        saldo_anterior=Decimal("0"),
+        status="revisao",
+        secoes_impressas=[
+            {"nome": "Cartão 4362", "subtotal": "100.00", "portador": "João"}
+        ],
+    )
+    Lancamento.objects.create(
+        fatura=fatura,
+        estabelecimento="Compra A",
+        valor=Decimal("150.00"),
+        secao="Cartão 4362",
+    )
+    Lancamento.objects.create(
+        fatura=fatura,
+        estabelecimento="Estorno",
+        valor=Decimal("-50.00"),
+        secao="Outros",
+    )
+
+    assert fatura.reconciliado
+    avisos = fatura.avisos_reconciliacao_secoes()
+    assert len(avisos) == 1
+    assert "Cartão 4362" in avisos[0]
+
+    resposta = client.get(reverse("revisar_fatura", args=[fatura.pk]))
+    assert resposta.status_code == 200
+    assert "Divergências por seção" in resposta.content.decode()
+
+
+@pytest.mark.django_db
 def test_hash_duplicado_e_bloqueado_no_banco():
     Fatura.objects.create(competencia="2026-11", hash_sha256="abc123")
     with transaction.atomic():

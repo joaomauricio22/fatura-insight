@@ -46,6 +46,15 @@
   </div>
 {% endif %}
 
+{% if avisos_secoes %}
+  <div class="alert alert-warn">
+    <strong>Divergências por seção:</strong>
+    <ul style="margin: 6px 0 0; padding-left: 18px;">
+      {% for aviso in avisos_secoes %}<li>{{ aviso }}</li>{% endfor %}
+    </ul>
+  </div>
+{% endif %}
+
 <div class="grid grid-4 mb-16">
   <div class="card">
     <div class="stat-label">Total da fatura</div>

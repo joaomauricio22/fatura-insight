@@ -39,7 +39,8 @@ Abra <http://127.0.0.1:8000>.
 
 1. **Importar**: envie o PDF da fatura (e a senha, se o PDF for protegido).
 2. **Revisar**: confira os dados lidos, as taxas e os lançamentos. Se a soma não
-   bater com o total, o app avisa e permite corrigir antes de confirmar.
+   bater com o total, o app avisa e permite corrigir antes de confirmar. Os
+   subtotais impressos de cada seção também são conferidos.
 3. **Confirmar**: a fatura passa a contar nos totais do painel.
 4. **Categorizar**: na tela da fatura, escolha categoria e pessoa de cada
    lançamento. Marque “regra” para criar uma regra automática para o
@@ -51,14 +52,16 @@ Abra <http://127.0.0.1:8000>.
 
 - Você pode informar a senha no upload ou na tela dedicada que aparece depois.
 - Se errar, não precisa reenviar o arquivo: o PDF fica temporário por 15 minutos,
-  com limite de 5 tentativas.
+  com limite de 5 verificações por arquivo e cooldown de 15 minutos após o limite.
+- Reenviar o mesmo PDF sem novas credenciais mantém a tentativa em andamento;
+  enviar uma senha ou cartão corrigido tenta importar com os novos dados.
 - A opção **“Salvar senha para as próximas faturas deste banco”** guarda a senha
   criptografada no banco local. Nas importações seguintes, o app tenta a senha
   salva automaticamente.
 - A senha nunca é exibida na interface e pode ser removida na tela de importação.
 - A criptografia usa uma chave independente em `dados/.chave_senhas` (ou
-  `PDF_PASSWORD_KEY`, quando definida). Se a chave for perdida, as senhas salvas
-  precisam ser informadas novamente.
+  `PDF_PASSWORD_KEY`, quando definida). Senhas antigas são convertidas
+  automaticamente pela migração `0007`.
 - Para inspecionar um PDF protegido pelo script, use uma variável de ambiente:
 
 ```cmd
@@ -133,6 +136,8 @@ Smoke test com o PDF de exemplo:
 - PDFs e textos extraídos ficam em `dados/`, ignorado pelo git.
 - Os PDFs importados ficam em `dados/privado/` e só podem ser baixados por uma
   rota com token secreto; `/media/` não é servido publicamente.
+- PDFs antigos em `dados/media/` são movidos automaticamente no primeiro download
+  ou pelo comando `manage.py mover_pdfs_privado`.
 - A chave local de criptografia (`dados/.chave_senhas`) também é ignorada.
 - O banco SQLite (`db.sqlite3`) também é ignorado.
 - Não há telemetria, CDN ou chamadas externas.

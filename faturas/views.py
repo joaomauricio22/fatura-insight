@@ -31,6 +31,7 @@ from .forms import (
 )
 from .models import Cartao, Categoria, Fatura, Lancamento, Pagamento, Pessoa, Rateio, Regra
 from .parsers.base import ErroImportacao, PdfProtegido
+from .services.arquivos import garantir_arquivo_privado
 from .services.categorizacao import aplicar_regras_em_lote
 from .services.importacao import (
     FaturaDuplicada,
@@ -60,6 +61,33 @@ def _chave_tentativas(token: str) -> str:
     return f"pdf-senha:{token}"
 
 
+def _chave_cooldown_hash(hash_arquivo: str) -> str:
+    return f"pdf-senha-hash:{hash_arquivo}"
+
+
+def _chave_tentativas_hash(hash_arquivo: str) -> str:
+    return f"pdf-senha-hash-tentativas:{hash_arquivo}"
+
+
+def _reservar_tentativa_hash(hash_arquivo: str) -> int:
+    chave = _chave_tentativas_hash(hash_arquivo)
+    cache.add(chave, 0, timeout=PRAZO_PDF_PENDENTE_SEGUNDOS)
+    try:
+        return cache.incr(chave)
+    except ValueError:
+        cache.set(chave, 1, timeout=PRAZO_PDF_PENDENTE_SEGUNDOS)
+        return 1
+
+
+def _remover_arquivo(caminho: Path | None) -> None:
+    if caminho is None:
+        return
+    try:
+        caminho.unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
 def _descartar_pdf_pendente(request) -> None:
     dados = request.session.get(SESSION_PDF_PENDENTE)
     if dados:
@@ -67,10 +95,7 @@ def _descartar_pdf_pendente(request) -> None:
         cache.delete(_chave_tentativas(token))
         caminho = _caminho_pdf_pendente(token)
         if caminho is not None:
-            try:
-                caminho.unlink(missing_ok=True)
-            except OSError:
-                pass
+            _remover_arquivo(caminho)
     request.session.pop(SESSION_PDF_PENDENTE, None)
 
 
@@ -165,14 +190,46 @@ def importar(request):
         except ErroImportacao as exc:
             messages.error(request, str(exc))
         else:
+            if cache.get(_chave_cooldown_hash(hash_arquivo)):
+                _remover_arquivo(caminho)
+                messages.error(
+                    request,
+                    "Muitas tentativas para este PDF. Aguarde 15 minutos antes de tentar novamente.",
+                )
+                return redirect("importar")
+
+            cartao_id_novo = (
+                form.cleaned_data["cartao"].pk
+                if form.cleaned_data.get("cartao")
+                else None
+            )
+            mesmo_cartao = (
+                pendente_atual
+                and pendente_atual.get("cartao_id") == cartao_id_novo
+            )
             if (
                 pendente_atual
                 and pendente_atual.get("hash_sha256") == hash_arquivo
+                and mesmo_cartao
+                and not form.cleaned_data.get("senha")
                 and _obter_pdf_pendente(request) is not None
             ):
-                caminho.unlink(missing_ok=True)
+                _remover_arquivo(caminho)
                 return redirect("informar_senha_pdf")
             _descartar_pdf_pendente(request)
+            tentativas_hash = _reservar_tentativa_hash(hash_arquivo)
+            if tentativas_hash > MAX_TENTATIVAS_SENHA:
+                cache.set(
+                    _chave_cooldown_hash(hash_arquivo),
+                    True,
+                    timeout=PRAZO_PDF_PENDENTE_SEGUNDOS,
+                )
+                _remover_arquivo(caminho)
+                messages.error(
+                    request,
+                    "Muitas tentativas para este PDF. Aguarde 15 minutos antes de tentar novamente.",
+                )
+                return redirect("importar")
             try:
                 fatura = importar_pdf_de_caminho(
                     caminho,
@@ -182,33 +239,33 @@ def importar(request):
                     lembrar_senha=form.cleaned_data.get("lembrar_senha", False),
                 )
             except FaturaDuplicada as exc:
-                caminho.unlink(missing_ok=True)
+                _remover_arquivo(caminho)
+                cache.delete(_chave_tentativas_hash(hash_arquivo))
                 messages.warning(request, str(exc))
                 return redirect("fatura_detalhe", pk=exc.fatura_id)
             except PdfProtegido:
                 request.session[SESSION_PDF_PENDENTE] = {
                     "token": token,
                     "nome": form.cleaned_data["arquivo"].name,
-                    "cartao_id": (
-                        form.cleaned_data["cartao"].pk
-                        if form.cleaned_data.get("cartao")
-                        else None
-                    ),
+                    "cartao_id": cartao_id_novo,
                     "hash_sha256": hash_arquivo,
                     "criado_em": time.time(),
-                    "tentativas": 0,
+                    "tentativas": tentativas_hash,
                 }
                 cache.set(
                     _chave_tentativas(token),
-                    0,
+                    tentativas_hash,
                     timeout=PRAZO_PDF_PENDENTE_SEGUNDOS,
                 )
                 return redirect("informar_senha_pdf")
             except ErroImportacao as exc:
-                caminho.unlink(missing_ok=True)
+                _remover_arquivo(caminho)
+                cache.delete(_chave_tentativas_hash(hash_arquivo))
                 messages.error(request, str(exc))
             else:
-                caminho.unlink(missing_ok=True)
+                _remover_arquivo(caminho)
+                cache.delete(_chave_tentativas_hash(hash_arquivo))
+                cache.delete(_chave_cooldown_hash(hash_arquivo))
                 messages.success(
                     request,
                     "Fatura importada. Confira os dados e os lançamentos antes de confirmar.",
@@ -238,6 +295,28 @@ def informar_senha_pdf(request):
     form = SenhaPdfForm(request.POST or None)
 
     if request.method == "POST" and form.is_valid():
+        hash_arquivo = dados.get("hash_sha256", "")
+        tentativas = _reservar_tentativa_hash(hash_arquivo)
+        if tentativas > MAX_TENTATIVAS_SENHA:
+            cache.set(
+                _chave_cooldown_hash(hash_arquivo),
+                True,
+                timeout=PRAZO_PDF_PENDENTE_SEGUNDOS,
+            )
+            _descartar_pdf_pendente(request)
+            messages.error(
+                request,
+                "Número máximo de tentativas atingido. Aguarde 15 minutos antes de tentar novamente.",
+            )
+            return redirect("importar")
+
+        dados["tentativas"] = tentativas
+        request.session[SESSION_PDF_PENDENTE] = dados
+        cache.set(
+            chave_tentativas,
+            tentativas,
+            timeout=PRAZO_PDF_PENDENTE_SEGUNDOS,
+        )
         cartao = (
             Cartao.objects.filter(pk=dados.get("cartao_id"), ativo=True).first()
             if dados.get("cartao_id")
@@ -248,44 +327,25 @@ def informar_senha_pdf(request):
                 caminho,
                 senha=form.cleaned_data["senha"],
                 cartao=cartao,
-                hash_sha256=dados.get("hash_sha256"),
+                hash_sha256=hash_arquivo,
                 lembrar_senha=form.cleaned_data.get("lembrar_senha", False),
             )
         except PdfProtegido:
-            cache.add(
-                chave_tentativas,
-                int(dados.get("tentativas", 0)),
-                timeout=PRAZO_PDF_PENDENTE_SEGUNDOS,
-            )
-            try:
-                tentativas = cache.incr(chave_tentativas)
-            except ValueError:
-                cache.set(
-                    chave_tentativas,
-                    1,
-                    timeout=PRAZO_PDF_PENDENTE_SEGUNDOS,
-                )
-                tentativas = 1
-            if tentativas >= MAX_TENTATIVAS_SENHA:
-                _descartar_pdf_pendente(request)
-                messages.error(
-                    request,
-                    "Número máximo de tentativas atingido. Envie o PDF novamente.",
-                )
-                return redirect("importar")
-            dados["tentativas"] = tentativas
-            request.session[SESSION_PDF_PENDENTE] = dados
             form.add_error("senha", "Senha incorreta. Confira e tente novamente.")
         except FaturaDuplicada as exc:
             _descartar_pdf_pendente(request)
+            cache.delete(_chave_tentativas_hash(hash_arquivo))
             messages.warning(request, str(exc))
             return redirect("fatura_detalhe", pk=exc.fatura_id)
         except ErroImportacao as exc:
             _descartar_pdf_pendente(request)
+            cache.delete(_chave_tentativas_hash(hash_arquivo))
             messages.error(request, str(exc))
             return redirect("importar")
         else:
             _descartar_pdf_pendente(request)
+            cache.delete(_chave_tentativas_hash(hash_arquivo))
+            cache.delete(_chave_cooldown_hash(hash_arquivo))
             messages.success(
                 request,
                 "Fatura importada. Confira os dados e os lançamentos antes de confirmar.",
@@ -354,6 +414,7 @@ def revisar_fatura(request, pk: int):
         "lancamentos": lancamentos,
         "reconciliado": fatura.reconciliado,
         "diferenca": fatura.diferenca_reconciliacao,
+        "avisos_secoes": fatura.avisos_reconciliacao_secoes(),
     }
     return render(request, "faturas/revisar.html", contexto)
 
@@ -365,8 +426,8 @@ def baixar_fatura(request, pk: int, token: str):
         raise Http404("Arquivo não encontrado.")
     if not fatura.arquivo:
         raise Http404("Arquivo não encontrado.")
-    caminho = Path(fatura.arquivo.path)
-    if not caminho.is_file():
+    caminho = garantir_arquivo_privado(fatura)
+    if caminho is None or not caminho.is_file():
         raise Http404("Arquivo não encontrado.")
 
     nome = f"{fatura.banco_detectado or 'fatura'}-{fatura.competencia or 'sem-competencia'}.pdf"
@@ -460,6 +521,7 @@ def fatura_detalhe(request, pk: int):
         "pagamento_form": PagamentoForm(),
         "reconciliado": fatura.reconciliado,
         "diferenca": fatura.diferenca_reconciliacao,
+        "avisos_secoes": fatura.avisos_reconciliacao_secoes(),
         "hoje": hoje,
         "dias_para_vencer": dias_para_vencer,
     }

@@ -32,6 +32,13 @@ DEBUG = _env("DJANGO_DEBUG", "1") == "1"
 
 ALLOWED_HOSTS = ["localhost", "127.0.0.1"]
 
+CACHES = {
+    "default": {
+        "BACKEND": "django.core.cache.backends.filebased.FileBasedCache",
+        "LOCATION": BASE_DIR / "dados" / "cache",
+    }
+}
+
 
 INSTALLED_APPS = [
     "django.contrib.admin",

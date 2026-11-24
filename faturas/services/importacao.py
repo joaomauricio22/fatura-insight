@@ -32,6 +32,13 @@ def _tmp_dir() -> Path:
     return diretorio
 
 
+def _apagar_arquivo(caminho: Path) -> None:
+    try:
+        caminho.unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
 def salvar_pdf_temporario(arquivo) -> tuple[Path, str, str]:
     """Salva o upload com nome aleatório e devolve caminho, token e hash."""
     conteudo = arquivo.read()
@@ -45,7 +52,7 @@ def salvar_pdf_temporario(arquivo) -> tuple[Path, str, str]:
         temporario.write_bytes(conteudo)
         temporario.replace(caminho)
     finally:
-        temporario.unlink(missing_ok=True)
+        _apagar_arquivo(temporario)
     hash_arquivo = hashlib.sha256(conteudo).hexdigest()
     return caminho, token, hash_arquivo
 
@@ -53,12 +60,13 @@ def salvar_pdf_temporario(arquivo) -> tuple[Path, str, str]:
 def limpar_temporarios_antigos(minutos: int = 15) -> None:
     """Remove PDFs pendentes abandonados há mais de ``minutos`` minutos."""
     limite = time.time() - minutos * 60
-    for arquivo in _tmp_dir().glob("*.pdf"):
-        try:
-            if arquivo.stat().st_mtime < limite:
-                arquivo.unlink(missing_ok=True)
-        except OSError:
-            continue
+    for padrao in ("*.pdf", "*.tmp"):
+        for arquivo in _tmp_dir().glob(padrao):
+            try:
+                if arquivo.stat().st_mtime < limite:
+                    arquivo.unlink(missing_ok=True)
+            except OSError:
+                continue
 
 
 def _titulo(nome: str) -> str:
@@ -175,7 +183,7 @@ def importar_pdf(
             lembrar_senha=lembrar_senha,
         )
     finally:
-        caminho.unlink(missing_ok=True)
+        _apagar_arquivo(caminho)
 
 
 def importar_pdf_de_caminho(
@@ -265,6 +273,16 @@ def _persistir_importacao(
         cet_atraso_ano=extraida.cet_atraso_ano,
         confianca=extraida.confianca,
         avisos=list(extraida.avisos),
+        secoes_impressas=[
+            {
+                "nome": secao.nome,
+                "subtotal": (
+                    str(secao.subtotal) if secao.subtotal is not None else None
+                ),
+                "portador": secao.portador,
+            }
+            for secao in extraida.secoes
+        ],
         status="revisao",
     )
 

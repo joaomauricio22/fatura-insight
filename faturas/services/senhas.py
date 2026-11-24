@@ -41,6 +41,12 @@ def _chave_fernet() -> bytes:
             ) from exc
         return chave
 
+    if SenhaBanco.objects.exists():
+        raise ImproperlyConfigured(
+            "Existem senhas salvas, mas dados/.chave_senhas não foi encontrado. "
+            "Restaure a chave ou remova as senhas salvas antes de continuar."
+        )
+
     chave = Fernet.generate_key()
     try:
         descritor = os.open(caminho, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
@@ -83,23 +89,38 @@ def obter_senha_banco(banco: str) -> str | None:
 def obter_senhas_salvas() -> list[tuple[str, str]]:
     """Devolve ``(banco, senha)`` sem nunca expor os valores na interface."""
     senhas: list[tuple[str, str]] = []
-    for registro in SenhaBanco.objects.all():
-        senha = obter_senha_banco(registro.banco)
-        if senha:
-            senhas.append((registro.banco, senha))
+    try:
+        for registro in SenhaBanco.objects.all():
+            senha = obter_senha_banco(registro.banco)
+            if senha:
+                senhas.append((registro.banco, senha))
+    except ImproperlyConfigured:
+        return []
     return senhas
 
 
 def listar_bancos_com_senha() -> list[dict[str, object]]:
     labels = dict(Cartao.BANCOS)
-    return [
-        {
-            "banco": registro.banco,
-            "nome": labels.get(registro.banco, registro.banco),
-            "valida": obter_senha_banco(registro.banco) is not None,
-        }
-        for registro in SenhaBanco.objects.all()
-    ]
+    try:
+        return [
+            {
+                "banco": registro.banco,
+                "nome": labels.get(registro.banco, registro.banco),
+                "valida": obter_senha_banco(registro.banco) is not None,
+                "erro_chave": False,
+            }
+            for registro in SenhaBanco.objects.all()
+        ]
+    except ImproperlyConfigured:
+        return [
+            {
+                "banco": registro.banco,
+                "nome": labels.get(registro.banco, registro.banco),
+                "valida": False,
+                "erro_chave": True,
+            }
+            for registro in SenhaBanco.objects.all()
+        ]
 
 
 def esquecer_senha_banco(banco: str) -> None:

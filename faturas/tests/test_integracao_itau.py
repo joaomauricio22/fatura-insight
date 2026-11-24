@@ -37,6 +37,10 @@ def test_parse_real_itau_2026():
     assert any(
         item.estabelecimento == "MERCADO MODESTO" for item in fatura.lancamentos
     )
+    planeta = next(
+        item for item in fatura.lancamentos if item.estabelecimento == "PLANET ANIMAL"
+    )
+    assert planeta.confianca == 0.8
     assert not any("DUQUE" in item.estabelecimento for item in fatura.lancamentos)
 
     resultado = reconciliar(fatura)
@@ -74,6 +78,8 @@ def test_importacao_real_salva_senha_criptografada(tmp_path, settings):
     assert fatura.banco_detectado == "itau"
     assert fatura.reconciliado
     assert fatura.lancamentos.count() == 8
+    assert fatura.secoes_impressas
+    assert fatura.avisos_reconciliacao_secoes() == []
     assert obter_senha_banco("itau") == SENHA
     registro = SenhaBanco.objects.get(banco="itau")
     assert bytes(registro.senha_criptografada) != SENHA.encode()

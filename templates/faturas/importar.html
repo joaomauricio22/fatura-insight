@@ -61,7 +61,9 @@
             <tr>
               <td>{{ senha.nome }}</td>
               <td>
-                {% if senha.valida %}
+                {% if senha.erro_chave %}
+                  <span class="badge badge-red">Chave ausente — remova e recadastre</span>
+                {% elif senha.valida %}
                   <span class="badge badge-green">Salva e utilizável</span>
                 {% else %}
                   <span class="badge badge-red">Inválida — recadastrar</span>

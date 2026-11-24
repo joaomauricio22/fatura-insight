@@ -90,7 +90,7 @@ def _linha_com(texto: str, termo: str) -> str | None:
 class ItauParser(ParserFatura):
     banco = "itau"
     nome = "Itaú"
-    versao = "1.1"
+    versao = "1.2"
     palavras_chave = ("Itaú", "Itau Unibanco", "itaucard", "Banco Itaú")
     colunas = True
 
@@ -374,7 +374,7 @@ class ItauParser(ParserFatura):
                 if parcela:
                     numero = int(parcela.group(1))
                     total = int(parcela.group(2))
-                estabelecimento = self._limpar_estabelecimento(
+                estabelecimento, nome_ajustado = self._limpar_estabelecimento(
                     PADRAO_PARCELA.sub("", descricao).strip()
                 )
 
@@ -405,6 +405,7 @@ class ItauParser(ParserFatura):
                         parcela_numero=numero,
                         parcela_total=total,
                         secao=nome_secao,
+                        confianca=0.8 if nome_ajustado else 1.0,
                         origem=linha_original.strip(),
                     )
                 )
@@ -447,20 +448,29 @@ class ItauParser(ParserFatura):
         )
 
     @staticmethod
-    def _limpar_estabelecimento(nome: str) -> str:
+    def _limpar_estabelecimento(nome: str) -> tuple[str, bool]:
+        original = nome
         limpo = re.sub(
             r"(?:DUQUE\s+DE(?:\s+CA.*)?|PETR[ÓO]POLIS.*|S[ÃA]O\s+PAULO.*)$",
             "",
             nome,
             flags=re.IGNORECASE,
         )
-        return re.sub(r"\s{2,}", " ", limpo).strip()
+        correcoes = {
+            "PLANETANIMAL": "PLANET ANIMAL",
+            "MERCADOMODESTO": "MERCADO MODESTO",
+        }
+        substituido = correcoes.get(limpo.upper())
+        if substituido:
+            limpo = substituido
+        limpo = re.sub(r"\s{2,}", " ", limpo).strip()
+        return limpo, limpo != original
 
     # ------------------------------------------------------------------ encargos
     def _encargos(self, paginas: list[str], fatura: FaturaExtraida) -> None:
         soma = Decimal("0")
+        em_encargos = False
         for pagina in paginas:
-            em_encargos = False
             for linha_original in pagina.splitlines():
                 linha = linha_original.strip()
                 compacto = _compacto(linha)
@@ -470,7 +480,14 @@ class ItauParser(ParserFatura):
                 if not em_encargos:
                     continue
                 if "totaldeencargos" in compacto:
+                    em_encargos = False
                     break
+                if any(
+                    marcador in compacto
+                    for marcador in ("limitesdecrédito", "simulação", "comprasparceladas")
+                ):
+                    em_encargos = False
+                    continue
 
                 for termo, nome, tipo in TERMOS_ENCARGOS:
                     if termo not in compacto:

@@ -4,6 +4,7 @@ import os
 import time
 
 import pytest
+from django.core.cache import cache
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client
 from django.urls import reverse
@@ -23,6 +24,13 @@ from faturas.services.senhas import obter_senha_banco
 
 def _cliente():
     return Client(SERVER_NAME="localhost")
+
+
+@pytest.fixture(autouse=True)
+def _limpar_cache():
+    cache.clear()
+    yield
+    cache.clear()
 
 
 def _fatura_extraida():
@@ -173,7 +181,7 @@ def test_fluxo_token_senha_errada_e_acerto(tmp_path, monkeypatch):
     assert resposta.url == reverse("informar_senha_pdf")
     pendente = cliente.session[views.SESSION_PDF_PENDENTE]
     assert pendente["token"] == token_anterior
-    assert pendente["tentativas"] == 1
+    assert pendente["tentativas"] == 2
 
     resposta = cliente.post(
         reverse("informar_senha_pdf"),
@@ -183,6 +191,40 @@ def test_fluxo_token_senha_errada_e_acerto(tmp_path, monkeypatch):
     assert resposta.url == reverse("revisar_fatura", args=[fatura.pk])
     assert views.SESSION_PDF_PENDENTE not in cliente.session
     assert not caminho.exists()
+
+
+@pytest.mark.django_db
+def test_reupload_com_senha_correta_nao_usa_atalho(monkeypatch):
+    fatura = Fatura.objects.create(
+        competencia="2026-11",
+        banco_detectado="itau",
+        status="revisao",
+    )
+
+    def importar_falso(caminho, senha=None, cartao=None, hash_sha256=None, lembrar_senha=False):
+        if senha != "certa":
+            raise PdfProtegido("PDF protegido")
+        return fatura
+
+    monkeypatch.setattr(views, "importar_pdf_de_caminho", importar_falso)
+    cliente = _cliente()
+    conteudo = b"pdf-protegido-falso"
+    cliente.post(
+        reverse("importar"),
+        {"arquivo": SimpleUploadedFile("itau.pdf", conteudo), "cartao": "", "senha": ""},
+    )
+
+    resposta = cliente.post(
+        reverse("importar"),
+        {
+            "arquivo": SimpleUploadedFile("itau.pdf", conteudo),
+            "cartao": "",
+            "senha": "certa",
+            "lembrar_senha": "on",
+        },
+    )
+    assert resposta.status_code == 302
+    assert resposta.url == reverse("revisar_fatura", args=[fatura.pk])
 
 
 @pytest.mark.django_db
@@ -230,6 +272,14 @@ def test_limite_de_tentativas_remove_arquivo(monkeypatch):
     assert resposta.status_code == 302
     assert resposta.url == reverse("importar")
     assert not caminho.exists()
+    assert views.SESSION_PDF_PENDENTE not in cliente.session
+
+    resposta = cliente.post(
+        reverse("importar"),
+        {"arquivo": SimpleUploadedFile("itau.pdf", b"pdf-protegido-falso"), "cartao": "", "senha": ""},
+    )
+    assert resposta.status_code == 302
+    assert resposta.url == reverse("importar")
     assert views.SESSION_PDF_PENDENTE not in cliente.session
 
 
@@ -296,13 +346,18 @@ def test_limpeza_remove_temporarios_antigos():
     diretorio = _tmp_dir()
     antigo = diretorio / "antigo-teste.pdf"
     recente = diretorio / "recente-teste.pdf"
+    antigo_tmp = diretorio / "antigo-teste.tmp"
     antigo.write_bytes(b"antigo")
     recente.write_bytes(b"recente")
+    antigo_tmp.write_bytes(b"antigo-tmp")
     os.utime(antigo, (time.time() - 3600, time.time() - 3600))
+    os.utime(antigo_tmp, (time.time() - 3600, time.time() - 3600))
     try:
         limpar_temporarios_antigos(minutos=15)
         assert not antigo.exists()
+        assert not antigo_tmp.exists()
         assert recente.exists()
     finally:
         antigo.unlink(missing_ok=True)
+        antigo_tmp.unlink(missing_ok=True)
         recente.unlink(missing_ok=True)
