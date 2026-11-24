@@ -73,3 +73,4 @@ def test_cores_barra_intensidade_proporcional():
     assert inicio_alto != fim_alto
     assert fim_alto == "#2563eb"
     assert fim_baixo != fim_alto
+    assert cores_barra("#ffffff", 100)[1] != "#ffffff"

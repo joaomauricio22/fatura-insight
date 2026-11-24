@@ -648,8 +648,12 @@ input[type="checkbox"] {
 }
 
 .bar-link:focus-visible {
-  outline: 3px solid var(--primary-soft);
+  outline: 3px solid var(--primary);
   outline-offset: 3px;
+}
+
+.bar-static {
+  cursor: default;
 }
 
 .bar {
@@ -682,7 +686,7 @@ input[type="checkbox"] {
   font-size: 12px;
   line-height: 1.4;
   box-shadow: 0 8px 24px rgba(15, 23, 42, 0.25);
-  pointer-events: none;
+  pointer-events: auto;
   opacity: 0;
   transform: translateY(4px);
   transition: opacity 0.12s ease, transform 0.12s ease;

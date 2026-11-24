@@ -311,17 +311,21 @@ def test_barras_interativas_e_degrade_proporcional(client):
         competencia="2026-11",
         banco_detectado="itau",
         cartao=cartao,
-        valor_total=Decimal("300.00"),
+        valor_total=Decimal("600.00"),
         status="confirmada",
     )
     mercado = Categoria.objects.get(nome="Mercado")
     lazer = Categoria.objects.get(nome="Lazer")
+    transporte = Categoria.objects.get(nome="Transporte")
+    casa = Categoria.objects.get(nome="Casa")
     joao = Pessoa.objects.create(nome="João", cor="#2563eb")
     maria = Pessoa.objects.create(nome="Maria", cor="#db2777")
 
     for estabelecimento, valor, categoria, pessoa in (
-        ("Mercado grande", Decimal("200.00"), mercado, joao),
-        ("Lazer pequeno", Decimal("100.00"), lazer, maria),
+        ("Mercado grande", Decimal("300.00"), mercado, joao),
+        ("Lazer médio", Decimal("200.00"), lazer, maria),
+        ("Transporte pequeno", Decimal("100.00"), transporte, joao),
+        ("Casa zero", Decimal("0.00"), casa, maria),
     ):
         lancamento = Lancamento.objects.create(
             fatura=fatura,
@@ -338,14 +342,87 @@ def test_barras_interativas_e_degrade_proporcional(client):
     painel = client.get(reverse("dashboard")).content.decode()
     assert "linear-gradient" in painel
     assert "data-tooltip" in painel
-    assert f"/lancamentos/?categoria={mercado.pk}" in painel
-    assert "width: 100" in painel
-    assert "width: 50" in painel
+    assert f"/lancamentos/?status=confirmada&amp;categoria={mercado.pk}" in painel
+    assert f"/lancamentos/?status=confirmada&amp;pessoa={joao.pk}" in painel
+    assert "width: 33.3%" in painel
+    assert "width: 66.7%" in painel
+    assert "width: 100.0%" in painel
+    assert "width: 0.0%" in painel
+    assert "width: 33,3%" not in painel
 
     detalhe = client.get(reverse("fatura_detalhe", args=[fatura.pk])).content.decode()
-    assert f"?fatura={fatura.pk}&amp;categoria={mercado.pk}" in detalhe
-    assert f"?fatura={fatura.pk}&amp;pessoa={joao.pk}" in detalhe
+    assert f"?fatura={fatura.pk}&amp;somente_gastos=1&amp;categoria={mercado.pk}" in detalhe
+    assert f"?fatura={fatura.pk}&amp;somente_gastos=1&amp;pessoa={joao.pk}" in detalhe
     assert "linear-gradient" in detalhe
+
+
+@pytest.mark.django_db
+def test_filtros_de_escopo_status_e_somente_gastos(client):
+    confirmada = Fatura.objects.create(
+        competencia="2026-11",
+        banco_detectado="itau",
+        status="confirmada",
+    )
+    revisao = Fatura.objects.create(
+        competencia="2026-10",
+        banco_detectado="itau",
+        status="revisao",
+    )
+    Lancamento.objects.create(
+        fatura=confirmada,
+        estabelecimento="Compra confirmada",
+        valor=Decimal("100.00"),
+    )
+    pagamento = Lancamento.objects.create(
+        fatura=confirmada,
+        estabelecimento="Pagamento confirmado",
+        valor=Decimal("-20.00"),
+        tipo="pagamento",
+    )
+    Lancamento.objects.create(
+        fatura=revisao,
+        estabelecimento="Compra em revisão",
+        valor=Decimal("50.00"),
+    )
+
+    conteudo = client.get(
+        reverse("lancamentos"), {"status": "confirmada"}
+    ).content.decode()
+    assert "Compra confirmada" in conteudo
+    assert "Pagamento confirmado" in conteudo
+    assert "Compra em revisão" not in conteudo
+
+    conteudo = client.get(
+        reverse("lancamentos"), {"somente_gastos": "1"}
+    ).content.decode()
+    assert "Compra confirmada" in conteudo
+    assert "Pagamento confirmado" not in conteudo
+    assert "Compra em revisão" in conteudo
+    assert pagamento.estabelecimento not in conteudo
+
+
+@pytest.mark.django_db
+def test_barras_de_fatura_duplicada_nao_tem_link(client):
+    categoria = Categoria.objects.get(nome="Mercado")
+    fatura = Fatura.objects.create(
+        competencia="2026-11",
+        banco_detectado="itau",
+        status="duplicada",
+    )
+    lancamento = Lancamento.objects.create(
+        fatura=fatura,
+        estabelecimento="Compra",
+        valor=Decimal("10.00"),
+    )
+    Rateio.objects.create(
+        lancamento=lancamento,
+        valor=Decimal("10.00"),
+        categoria=categoria,
+    )
+
+    conteudo = client.get(reverse("fatura_detalhe", args=[fatura.pk])).content.decode()
+    assert "bar-static" in conteudo
+    assert f"?fatura={fatura.pk}&amp;somente_gastos=1" not in conteudo
 
 
 @pytest.mark.django_db

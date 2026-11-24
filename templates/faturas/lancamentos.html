@@ -80,6 +80,21 @@
           {% endfor %}
         </select>
       </div>
+      <div class="field">
+        <label for="status">Status da fatura</label>
+        <select id="status" name="status">
+          <option value="">Todos</option>
+          <option value="revisao" {% if status == "revisao" %}selected{% endif %}>Em revisão</option>
+          <option value="confirmada" {% if status == "confirmada" %}selected{% endif %}>Confirmada</option>
+        </select>
+      </div>
+      <div class="field">
+        <span class="stat-label">Escopo</span>
+        <label class="check-label" for="somente_gastos">
+          <input id="somente_gastos" type="checkbox" name="somente_gastos" value="1" {% if somente_gastos == "1" %}checked{% endif %}>
+          Somente gastos, sem pagamentos
+        </label>
+      </div>
       <div class="form-actions field-full">
         <button class="btn btn-primary" type="submit">Filtrar</button>
         <a class="btn btn-ghost" href="{% url 'lancamentos' %}">Limpar</a>

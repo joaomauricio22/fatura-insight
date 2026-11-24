@@ -274,13 +274,13 @@
                     {{ item.categoria__nome }}
                   </span>
                   <a
-                    class="bar-link"
-                    href="{% url 'lancamentos' %}?fatura={{ fatura.pk }}&amp;categoria={{ item.categoria_id }}"
-                    data-tooltip="{{ item.categoria__nome }} · {{ item.total|brl }} · {{ item.pct|floatformat:0 }}% do maior · {{ item.qtd }} lançamento{{ item.qtd|pluralize }}"
+                    class="bar-link{% if fatura.status == 'duplicada' %} bar-static{% endif %}"
+                    {% if fatura.status != "duplicada" %}href="{% url 'lancamentos' %}?fatura={{ fatura.pk }}&amp;somente_gastos=1&amp;categoria={{ item.categoria_id }}"{% endif %}
+                    data-tooltip="{{ item.categoria__nome }} · {{ item.total|brl }} · {{ item.pct|floatformat:1 }}% do maior · {{ item.qtd }} lançamento{{ item.qtd|pluralize }}"
                     aria-label="Ver lançamentos de {{ item.categoria__nome }} nesta fatura: {{ item.total|brl }}"
                   >
                     <div class="bar" aria-hidden="true">
-                      <div class="bar-fill" style="width: {{ item.pct }}%; background: linear-gradient(90deg, {{ item.cor_inicio }}, {{ item.cor_fim }})"></div>
+                      <div class="bar-fill" style="width: {{ item.pct|floatformat:'1u' }}%; background: linear-gradient(90deg, {{ item.cor_inicio }}, {{ item.cor_fim }})"></div>
                     </div>
                   </a>
                 </td>
@@ -318,13 +318,13 @@
                     {{ item.pessoa__nome }}
                   </span>
                   <a
-                    class="bar-link"
-                    href="{% url 'lancamentos' %}?fatura={{ fatura.pk }}&amp;pessoa={{ item.pessoa_id }}"
-                    data-tooltip="{{ item.pessoa__nome }} · {{ item.total|brl }} · {{ item.pct|floatformat:0 }}% do maior · {{ item.qtd }} lançamento{{ item.qtd|pluralize }}"
+                    class="bar-link{% if fatura.status == 'duplicada' %} bar-static{% endif %}"
+                    {% if fatura.status != "duplicada" %}href="{% url 'lancamentos' %}?fatura={{ fatura.pk }}&amp;somente_gastos=1&amp;pessoa={{ item.pessoa_id }}"{% endif %}
+                    data-tooltip="{{ item.pessoa__nome }} · {{ item.total|brl }} · {{ item.pct|floatformat:1 }}% do maior · {{ item.qtd }} lançamento{{ item.qtd|pluralize }}"
                     aria-label="Ver lançamentos de {{ item.pessoa__nome }} nesta fatura: {{ item.total|brl }}"
                   >
                     <div class="bar" aria-hidden="true">
-                      <div class="bar-fill" style="width: {{ item.pct }}%; background: linear-gradient(90deg, {{ item.cor_inicio }}, {{ item.cor_fim }})"></div>
+                      <div class="bar-fill" style="width: {{ item.pct|floatformat:'1u' }}%; background: linear-gradient(90deg, {{ item.cor_inicio }}, {{ item.cor_fim }})"></div>
                     </div>
                   </a>
                 </td>

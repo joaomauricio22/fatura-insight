@@ -209,12 +209,13 @@ def dashboard(request):
     )
     por_pessoa = list(
         rateios.filter(pessoa__isnull=False)
-        .values("pessoa__nome", "pessoa__cor")
-        .annotate(total=Sum("valor"))
+        .values("pessoa_id", "pessoa__nome", "pessoa__cor")
+        .annotate(total=Sum("valor"), qtd=Count("lancamento_id", distinct=True))
         .order_by("-total")[:10]
     )
 
     _preparar_barras(por_categoria, "categoria__cor")
+    _preparar_barras(por_pessoa, "pessoa__cor")
 
     contexto = {
         "faturas": faturas,
@@ -695,6 +696,8 @@ def lancamentos(request):
     fatura_id = request.GET.get("fatura", "").strip()
     banco = request.GET.get("banco", "").strip()
     cartao_id = request.GET.get("cartao", "").strip()
+    status = request.GET.get("status", "").strip()
+    somente_gastos = request.GET.get("somente_gastos", "").strip()
     tipo = request.GET.get("tipo", "").strip()
     filtro_invalido = False
 
@@ -712,6 +715,10 @@ def lancamentos(request):
     bancos_validos = dict(Cartao.BANCOS)
     if banco and banco not in bancos_validos:
         filtro_invalido = True
+    if status not in ("", "revisao", "confirmada"):
+        filtro_invalido = True
+    if somente_gastos not in ("", "0", "1"):
+        filtro_invalido = True
 
     if filtro_invalido:
         consulta = consulta.none()
@@ -727,6 +734,10 @@ def lancamentos(request):
         consulta = consulta.filter(rateios__pessoa_id=pessoa_numero)
     if fatura_numero is not None:
         consulta = consulta.filter(fatura_id=fatura_numero)
+    if status in ("revisao", "confirmada"):
+        consulta = consulta.filter(fatura__status=status)
+    if somente_gastos == "1":
+        consulta = consulta.exclude(tipo="pagamento")
     if banco in bancos_validos:
         consulta = consulta.filter(
             Q(fatura__cartao__banco=banco)
@@ -767,6 +778,8 @@ def lancamentos(request):
         "banco": banco,
         "bancos": Cartao.BANCOS,
         "cartao_id": cartao_id,
+        "status": status,
+        "somente_gastos": somente_gastos,
         "erro_filtro": filtro_invalido,
         "tipo": tipo,
         "categorias": Categoria.objects.all(),

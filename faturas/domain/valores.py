@@ -200,7 +200,19 @@ def misturar_cor(cor_hex: str, intensidade: float) -> str:
 
 def cores_barra(cor_hex: str, percentual: float) -> tuple[str, str]:
     """Devolve os tons claro e forte usados no degradê proporcional ao valor."""
+    base = misturar_cor(cor_hex, 1)
+    vermelho = int(base[1:3], 16)
+    verde = int(base[3:5], 16)
+    azul = int(base[5:7], 16)
+    luminancia = (0.299 * vermelho + 0.587 * verde + 0.114 * azul) / 255
+    if luminancia > 0.85:
+        base = (
+            f"#{round(vermelho * 0.55):02x}"
+            f"{round(verde * 0.55):02x}"
+            f"{round(azul * 0.55):02x}"
+        )
+
     proporcao = max(0.0, min(100.0, float(percentual))) / 100
-    inicio = misturar_cor(cor_hex, 0.20 + 0.20 * proporcao)
-    fim = misturar_cor(cor_hex, 0.55 + 0.45 * proporcao)
+    inicio = misturar_cor(base, 0.20 + 0.20 * proporcao)
+    fim = misturar_cor(base, 0.55 + 0.45 * proporcao)
     return inicio, fim
