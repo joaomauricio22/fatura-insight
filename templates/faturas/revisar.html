@@ -33,7 +33,7 @@
   </div>
 {% else %}
   <div class="alert alert-erro">
-    {% if diferenca == 0 %}
+    {% if fatura.total_dentro_tolerancia %}
       <strong>O total geral bate, mas há divergências por seção.</strong>
       Corrija os lançamentos antes de confirmar.
     {% else %}

@@ -7,7 +7,7 @@ from faturas.models import Fatura
 class Command(BaseCommand):
     help = (
         "Resolve hashes duplicados sem excluir dados: mantém o hash em uma "
-        "fatura canônica e limpa o hash das demais."
+        "fatura canônica e marca as demais como duplicadas fora dos totais."
     )
 
     def add_arguments(self, parser):
@@ -45,11 +45,15 @@ class Command(BaseCommand):
                 "id"
             )
             canonica = faturas.last() if options["manter"] == "mais-nova" else faturas.first()
-            ajustadas += faturas.exclude(pk=canonica.pk).update(hash_sha256="")
+            ajustadas += faturas.exclude(pk=canonica.pk).update(
+                hash_sha256="",
+                status="duplicada",
+            )
 
         self.stdout.write(
             self.style.SUCCESS(
-                f"{ajustadas} fatura(s) tiveram apenas o hash limpo. "
-                "Lançamentos, rateios e pagamentos foram preservados."
+                f"{ajustadas} fatura(s) foram marcadas como duplicadas e tiveram "
+                "apenas o hash limpo. Lançamentos, rateios e pagamentos foram "
+                "preservados, mas as cópias não entram nos totais."
             )
         )

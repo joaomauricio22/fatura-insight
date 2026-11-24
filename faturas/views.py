@@ -11,7 +11,7 @@ from django.contrib import messages
 from django.conf import settings
 from django.core.paginator import Paginator
 from django.db import transaction
-from django.db.models import Count, F, Q, Sum
+from django.db.models import Case, Count, F, Q, Sum, Value, When
 from django.http import FileResponse, Http404, HttpResponseRedirect
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -59,25 +59,33 @@ def _caminho_pdf_pendente(token: str):
 
 
 def _reservar_tentativa_hash(hash_arquivo: str) -> tuple[int, bool]:
-    """Incrementa no banco e devolve ``(tentativas, bloqueado)``."""
+    """Incrementa no banco e devolve ``(tentativas, bloqueado)``.
+
+    Reset de expiração e incremento ocorrem no mesmo ``UPDATE`` atômico para
+    evitar rajadas concorrentes exatamente no vencimento do prazo.
+    """
     agora = timezone.now()
+    limite = agora - timedelta(seconds=PRAZO_PDF_PENDENTE_SEGUNDOS)
     with transaction.atomic():
         TentativaPdf.objects.get_or_create(hash_sha256=hash_arquivo)
-        objeto = TentativaPdf.objects.select_for_update().get(pk=hash_arquivo)
-        if objeto.bloqueado_ate and objeto.bloqueado_ate > agora:
-            return objeto.tentativas, True
-        if objeto.atualizado_em < agora - timedelta(seconds=PRAZO_PDF_PENDENTE_SEGUNDOS):
-            TentativaPdf.objects.filter(pk=hash_arquivo).update(
-                tentativas=0,
-                bloqueado_ate=None,
-                atualizado_em=agora,
-            )
         TentativaPdf.objects.filter(pk=hash_arquivo).update(
-            tentativas=F("tentativas") + 1,
-            atualizado_em=agora,
+            tentativas=Case(
+                When(bloqueado_ate__gt=agora, then=F("tentativas")),
+                When(atualizado_em__lt=limite, then=Value(1)),
+                default=F("tentativas") + 1,
+            ),
+            atualizado_em=Case(
+                When(bloqueado_ate__gt=agora, then=F("atualizado_em")),
+                default=Value(agora),
+            ),
+            bloqueado_ate=Case(
+                When(bloqueado_ate__gt=agora, then=F("bloqueado_ate")),
+                default=Value(None),
+            ),
         )
-        objeto.refresh_from_db()
-        return objeto.tentativas, False
+        objeto = TentativaPdf.objects.get(pk=hash_arquivo)
+        bloqueado = bool(objeto.bloqueado_ate and objeto.bloqueado_ate > agora)
+        return objeto.tentativas, bloqueado
 
 
 def _marcar_cooldown_hash(hash_arquivo: str) -> None:
@@ -138,7 +146,9 @@ def _redirecionar_seguro(
 
 def dashboard(request):
     faturas = list(
-        Fatura.objects.select_related("cartao").order_by("-data_vencimento", "-criado_em")[:12]
+        Fatura.objects.exclude(status="duplicada")
+        .select_related("cartao")
+        .order_by("-data_vencimento", "-criado_em")[:12]
     )
     for fatura in faturas:
         fatura.resultado = fatura.resultado_juros()
@@ -183,7 +193,7 @@ def dashboard(request):
         "por_categoria": por_categoria,
         "por_pessoa": por_pessoa,
         "hoje": timezone.localdate(),
-        "total_faturas": Fatura.objects.count(),
+        "total_faturas": Fatura.objects.exclude(status="duplicada").count(),
     }
     return render(request, "faturas/dashboard.html", contexto)
 
@@ -593,7 +603,8 @@ def reabrir_fatura(request, pk: int):
 
 def lancamentos(request):
     consulta = (
-        Lancamento.objects.select_related("fatura")
+        Lancamento.objects.exclude(fatura__status="duplicada")
+        .select_related("fatura")
         .prefetch_related("rateios__categoria", "rateios__pessoa")
         .order_by("-data", "-id")
     )

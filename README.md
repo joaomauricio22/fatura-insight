@@ -58,7 +58,8 @@ Abra <http://127.0.0.1:8000>.
 - O contador é persistente e incrementado atomicamente no SQLite. Se uma versão
   antiga tiver faturas duplicadas, a migração interrompe sem excluir nada; use
   `manage.py resolver_faturas_duplicadas --manter mais-nova --confirmar` para
-  preservar todos os dados e limpar apenas o hash das cópias.
+  preservar todos os dados, marcar as cópias como duplicadas fora dos totais e
+  limpar apenas o hash delas.
 - A opção **“Salvar senha para as próximas faturas deste banco”** guarda a senha
   criptografada no banco local. Nas importações seguintes, o app tenta a senha
   salva automaticamente.

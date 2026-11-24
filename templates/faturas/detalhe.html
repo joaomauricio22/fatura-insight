@@ -19,7 +19,9 @@
     {% if fatura.arquivo %}
       <a class="btn btn-ghost" href="{% url 'baixar_fatura' fatura.pk fatura.token_arquivo %}">Baixar PDF</a>
     {% endif %}
-    {% if fatura.status == "revisao" %}
+    {% if fatura.status == "duplicada" %}
+      <span class="badge badge-amber">Duplicada preservada</span>
+    {% elif fatura.status == "revisao" %}
       <span class="badge badge-purple">Em revisão</span>
       <a class="btn btn-ghost" href="{% url 'revisar_fatura' fatura.pk %}">Revisar dados</a>
     {% else %}
@@ -40,7 +42,7 @@
   </div>
 {% elif not reconciliado %}
   <div class="alert alert-warn">
-    {% if diferenca == 0 %}
+    {% if fatura.total_dentro_tolerancia %}
       <strong>Atenção:</strong> o total geral bate, mas há divergências por seção.
     {% else %}
       <strong>Atenção:</strong> a soma dos lançamentos não bate com o total da fatura

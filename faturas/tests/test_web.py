@@ -234,7 +234,7 @@ def test_divergencia_por_secao_aparece_mesmo_com_total_correto(client):
     Lancamento.objects.create(
         fatura=fatura,
         estabelecimento="Compra A",
-        valor=Decimal("150.00"),
+        valor=Decimal("150.01"),
         secao="Cartão 4362",
         portador="João",
     )
@@ -245,6 +245,7 @@ def test_divergencia_por_secao_aparece_mesmo_com_total_correto(client):
         secao="Outros",
     )
 
+    assert fatura.total_dentro_tolerancia
     assert not fatura.reconciliado
     avisos = fatura.avisos_reconciliacao_secoes()
     assert len(avisos) == 1
@@ -252,7 +253,8 @@ def test_divergencia_por_secao_aparece_mesmo_com_total_correto(client):
 
     resposta = client.get(reverse("revisar_fatura", args=[fatura.pk]))
     assert resposta.status_code == 200
-    assert "Divergências por seção" in resposta.content.decode()
+    assert "O total geral bate, mas há divergências por seção" in resposta.content.decode()
+    assert "Divergência de R$ 0,01" not in resposta.content.decode()
 
 
 @pytest.mark.django_db
@@ -279,6 +281,26 @@ def test_secoes_repetidas_do_mesmo_portador_sao_agregadas():
 
     assert fatura.reconciliado
     assert fatura.avisos_reconciliacao_secoes() == []
+
+
+@pytest.mark.django_db
+def test_fatura_duplicada_nao_entra_nos_totais(client):
+    fatura = Fatura.objects.create(
+        competencia="2026-11",
+        banco_detectado="itau",
+        status="duplicada",
+        valor_total=Decimal("100.00"),
+    )
+    Lancamento.objects.create(
+        fatura=fatura,
+        estabelecimento="Compra duplicada",
+        valor=Decimal("100.00"),
+    )
+
+    painel = client.get(reverse("dashboard"))
+    lancamentos = client.get(reverse("lancamentos"))
+    assert "Compra duplicada" not in painel.content.decode()
+    assert "Compra duplicada" not in lancamentos.content.decode()
 
 
 @pytest.mark.django_db

@@ -113,6 +113,7 @@ class Fatura(models.Model):
     STATUS = [
         ("revisao", "Em revisão"),
         ("confirmada", "Confirmada"),
+        ("duplicada", "Duplicada preservada"),
     ]
 
     cartao = models.ForeignKey(
@@ -256,10 +257,16 @@ class Fatura(models.Model):
         return self.valor_total - self.total_calculado
 
     @property
+    def total_dentro_tolerancia(self) -> bool:
+        return self.valor_total is not None and abs(
+            self.diferenca_reconciliacao
+        ) <= Decimal("0.05")
+
+    @property
     def reconciliado(self) -> bool:
         if self.valor_total is None:
             return False
-        if abs(self.diferenca_reconciliacao) > Decimal("0.05"):
+        if not self.total_dentro_tolerancia:
             return False
         return not self.avisos_reconciliacao_secoes()
 
