@@ -1,0 +1,387 @@
+{% extends "base.html" %}
+{% load faturas_extras %}
+
+{% block title %}{{ fatura.get_banco_display }} {{ fatura.mes_referencia }} — Fatura Insight{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1 class="page-title">{{ fatura.get_banco_display }} · {{ fatura.mes_referencia }}</h1>
+    <p class="page-subtitle">
+      {% if fatura.cartao %}{{ fatura.cartao.nome }}{% endif %}
+      {% if fatura.titular %} · {{ fatura.titular }}{% endif %}
+      {% if fatura.periodo_inicio and fatura.periodo_fim %}
+        · Período {{ fatura.periodo_inicio|date:"d/m" }} a {{ fatura.periodo_fim|date:"d/m" }}
+      {% endif %}
+    </p>
+  </div>
+  <div class="actions">
+    {% if fatura.status == "revisao" %}
+      <span class="badge badge-purple">Em revisão</span>
+      <a class="btn btn-ghost" href="{% url 'revisar_fatura' fatura.pk %}">Revisar dados</a>
+    {% else %}
+      <span class="badge badge-green">Confirmada</span>
+      <form method="post" action="{% url 'reabrir_fatura' fatura.pk %}">
+        {% csrf_token %}
+        <button class="btn btn-ghost btn-sm" type="submit">Reabrir</button>
+      </form>
+    {% endif %}
+    <a class="btn btn-primary" href="{% url 'importar' %}">Importar outra</a>
+  </div>
+</div>
+
+{% if not reconciliado %}
+  <div class="alert alert-warn">
+    <strong>Atenção:</strong> a soma dos lançamentos não bate com o total da fatura
+    (diferença de {{ diferenca|brl }}).
+    <a href="{% url 'revisar_fatura' fatura.pk %}">Revisar dados</a>.
+  </div>
+{% endif %}
+
+<div class="grid grid-4 mb-16">
+  <div class="card">
+    <div class="stat-label">Total da fatura</div>
+    <div class="stat-value money">{{ fatura.valor_total|brl }}</div>
+    <div class="stat-hint">Vence {{ fatura.data_vencimento|date:"d/m/Y"|default:"—" }}</div>
+  </div>
+  <div class="card">
+    <div class="stat-label">Pago</div>
+    <div class="stat-value money">{{ fatura.valor_pago|brl }}</div>
+    <div class="stat-hint">
+      {% if fatura.data_ultimo_pagamento %}Último em {{ fatura.data_ultimo_pagamento|date:"d/m/Y" }}{% else %}Nenhum pagamento registrado{% endif %}
+    </div>
+  </div>
+  <div class="card">
+    <div class="stat-label">Saldo devedor</div>
+    <div class="stat-value money">{% if resultado %}{{ resultado.saldo_devedor|brl }}{% else %}—{% endif %}</div>
+    <div class="stat-hint">Total menos pagamentos</div>
+  </div>
+  <div class="card">
+    <div class="stat-label">Encargos até hoje</div>
+    <div class="stat-value money {% if resultado and resultado.em_atraso %}neg{% endif %}">
+      {% if resultado %}{{ resultado.total_encargos|brl }}{% else %}—{% endif %}
+    </div>
+    <div class="stat-hint">Estimativa com as taxas da fatura</div>
+  </div>
+</div>
+
+<div class="interest-grid mb-16">
+  <div class="card">
+    <div class="card-header">
+      <div>
+        <h2 class="card-title">Situação e encargos</h2>
+        <p class="card-subtitle">Cálculo estimado a partir das taxas impressas na fatura.</p>
+      </div>
+      {% if resultado %}
+        <span class="badge {{ resultado.status|status_classe }}">{{ resultado.rotulo }}</span>
+      {% endif %}
+    </div>
+
+    {% if resultado %}
+      {% if resultado.em_atraso %}
+        {% if resultado.status == "paga_com_atraso" %}
+          <div class="alert alert-info small">
+            Fatura quitada, mas com atraso. Os encargos abaixo são a estimativa do custo do período.
+          </div>
+          <div class="stat-label">Encargos de atraso estimados</div>
+          <div class="interest-total neg">{{ resultado.total_encargos|brl }}</div>
+        {% else %}
+          <div class="stat-label">Total atualizado (estimado)</div>
+          <div class="interest-total">{{ resultado.total_atualizado|brl }}</div>
+          <div class="small muted">
+            Saldo de {{ resultado.saldo_devedor|brl }} + encargos de {{ resultado.total_encargos|brl }}
+          </div>
+        {% endif %}
+
+        <div class="mt-12">
+          {% for componente in resultado.componentes %}
+            <div class="component-row">
+              <span>
+                {{ componente.nome }}
+                <br><span class="tiny muted">{{ componente.formula }}</span>
+              </span>
+              <strong class="money">{{ componente.valor|brl }}</strong>
+            </div>
+          {% endfor %}
+        </div>
+
+        <details class="mt-12">
+          <summary>Memória de cálculo</summary>
+          <div class="memory">
+            <ol>
+              {% for linha in resultado.memoria %}<li>{{ linha }}</li>{% endfor %}
+            </ol>
+          </div>
+        </details>
+
+        {% if projecoes %}
+          <div class="mt-16">
+            <h3 class="card-title">Se o pagamento não for feito</h3>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr><th>Prazo</th><th class="right">Encargos</th><th class="right">Total</th></tr>
+                </thead>
+                <tbody>
+                  {% for dias, projecao in projecoes %}
+                    <tr>
+                      <td>+{{ dias }} dias</td>
+                      <td class="right money">{{ projecao.total_encargos|brl }}</td>
+                      <td class="right money">{{ projecao.total_atualizado|brl }}</td>
+                    </tr>
+                  {% endfor %}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        {% endif %}
+      {% elif resultado.status == "paga" %}
+        <p class="small">
+          Fatura quitada{% if fatura.data_ultimo_pagamento %} em {{ fatura.data_ultimo_pagamento|date:"d/m/Y" }}{% endif %}.
+          Nenhum encargo a calcular.
+        </p>
+      {% elif resultado.status == "vence_hoje" %}
+        <p class="small">O vencimento é hoje. Nenhum encargo até aqui.</p>
+      {% else %}
+        <p class="small">
+          Vence em <strong>{{ dias_para_vencer }} dia{{ dias_para_vencer|pluralize }}</strong>.
+          Nenhum encargo até o vencimento.
+        </p>
+      {% endif %}
+
+      {% if resultado.alertas %}
+        <div class="alert alert-warn small mt-12 mb-0">
+          <ul style="margin: 0; padding-left: 18px;">
+            {% for alerta in resultado.alertas %}<li>{{ alerta }}</li>{% endfor %}
+          </ul>
+        </div>
+      {% endif %}
+
+      {% if resultado.premissas %}
+        <details class="mt-12">
+          <summary>Premissas do cálculo</summary>
+          <ul class="small muted" style="padding-left: 18px; line-height: 1.7;">
+            {% for premissa in resultado.premissas %}<li>{{ premissa }}</li>{% endfor %}
+          </ul>
+        </details>
+      {% endif %}
+    {% else %}
+      <div class="alert alert-warn mb-0">
+        Faltam dados para calcular os encargos (data de vencimento ou valor total).
+        <a href="{% url 'revisar_fatura' fatura.pk %}">Completar dados</a>.
+      </div>
+    {% endif %}
+
+    {% if fatura.taxa_rotativo_mes or fatura.taxa_atraso_mes or fatura.taxa_mora_mes or fatura.multa_pct %}
+      <hr class="divider">
+      <div class="rate-grid">
+        {% if fatura.taxa_rotativo_mes %}<div><span>Rotativo</span><br><strong>{{ fatura.taxa_rotativo_mes|pct }} a.m.</strong></div>{% endif %}
+        {% if fatura.taxa_atraso_mes %}<div><span>Atraso (juros + mora)</span><br><strong>{{ fatura.taxa_atraso_mes|pct }} a.m.</strong></div>{% endif %}
+        {% if fatura.taxa_mora_mes %}<div><span>Mora</span><br><strong>{{ fatura.taxa_mora_mes|pct }} a.m.</strong></div>{% endif %}
+        {% if fatura.multa_pct %}<div><span>Multa</span><br><strong>{{ fatura.multa_pct|pct }}</strong></div>{% endif %}
+        {% if fatura.taxa_parcelamento_mes %}<div><span>Parcelamento</span><br><strong>{{ fatura.taxa_parcelamento_mes|pct }} a.m.</strong></div>{% endif %}
+        {% if fatura.cet_rotativo_ano %}<div><span>CET rotativo</span><br><strong>{{ fatura.cet_rotativo_ano|pct }} a.a.</strong></div>{% endif %}
+        {% if fatura.cet_atraso_ano %}<div><span>CET atraso</span><br><strong>{{ fatura.cet_atraso_ano|pct }} a.a.</strong></div>{% endif %}
+      </div>
+    {% endif %}
+  </div>
+
+  <div class="card">
+    <div class="card-header">
+      <div>
+        <h2 class="card-title">Pagamentos</h2>
+        <p class="card-subtitle">Registre o que já foi pago para o cálculo ficar correto.</p>
+      </div>
+    </div>
+
+    {% if pagamentos %}
+      <div class="table-wrap mb-16">
+        <table>
+          <thead>
+            <tr><th>Data</th><th class="right">Valor</th><th class="right">Ação</th></tr>
+          </thead>
+          <tbody>
+            {% for pagamento in pagamentos %}
+              <tr>
+                <td>{{ pagamento.data|date:"d/m/Y" }}</td>
+                <td class="right money">{{ pagamento.valor|brl }}</td>
+                <td class="right">
+                  <form method="post" action="{% url 'excluir_pagamento' pagamento.pk %}" onsubmit="return confirm('Remover este pagamento?');">
+                    {% csrf_token %}
+                    <button class="btn btn-danger btn-sm" type="submit">Remover</button>
+                  </form>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <p class="small muted">Nenhum pagamento registrado.</p>
+    {% endif %}
+
+    <form method="post" action="{% url 'registrar_pagamento' fatura.pk %}">
+      {% csrf_token %}
+      {% include "faturas/_form.html" with form=pagamento_form %}
+      <div class="form-actions">
+        <button class="btn btn-primary btn-block" type="submit">Registrar pagamento</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="grid grid-2 mb-16">
+  <div class="card">
+    <div class="card-header">
+      <div>
+        <h2 class="card-title">Por categoria</h2>
+        <p class="card-subtitle">Total de compras: {{ total_gastos|brl }}</p>
+      </div>
+    </div>
+    {% if por_categoria %}
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Categoria</th><th class="right">Total</th></tr></thead>
+          <tbody>
+            {% for item in por_categoria %}
+              <tr>
+                <td>
+                  <span class="tag">
+                    <span class="dot" style="background: {{ item.categoria__cor }}"></span>
+                    {{ item.categoria__nome }}
+                  </span>
+                  <div class="bar">
+                    <div class="bar-fill" style="width: {{ item.pct }}%; background: {{ item.categoria__cor }}"></div>
+                  </div>
+                </td>
+                <td class="right money">{{ item.total|brl }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% if sem_categoria %}
+        <p class="small muted mt-8">Sem categoria: {{ sem_categoria|brl }}</p>
+      {% endif %}
+    {% else %}
+      <div class="empty small">Nenhum lançamento categorizado ainda.</div>
+    {% endif %}
+  </div>
+
+  <div class="card">
+    <div class="card-header">
+      <div>
+        <h2 class="card-title">Por pessoa</h2>
+        <p class="card-subtitle">Quem foi responsável por cada gasto.</p>
+      </div>
+    </div>
+    {% if por_pessoa %}
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Pessoa</th><th class="right">Total</th></tr></thead>
+          <tbody>
+            {% for item in por_pessoa %}
+              <tr>
+                <td>
+                  <span class="tag">
+                    <span class="dot" style="background: {{ item.pessoa__cor }}"></span>
+                    {{ item.pessoa__nome }}
+                  </span>
+                  <div class="bar">
+                    <div class="bar-fill" style="width: {{ item.pct }}%; background: {{ item.pessoa__cor }}"></div>
+                  </div>
+                </td>
+                <td class="right money">{{ item.total|brl }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% if sem_pessoa %}
+        <p class="small muted mt-8">Sem pessoa: {{ sem_pessoa|brl }}</p>
+      {% endif %}
+    {% else %}
+      <div class="empty small">Nenhum lançamento atribuído a uma pessoa ainda.</div>
+    {% endif %}
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-header">
+    <div>
+      <h2 class="card-title">Lançamentos ({{ lancamentos|length }})</h2>
+      <p class="card-subtitle">
+        Altere categoria ou pessoa para salvar automaticamente.
+        Marque “regra” antes de alterar para criar uma regra para este estabelecimento.
+      </p>
+    </div>
+  </div>
+
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Data</th>
+          <th>Descrição</th>
+          <th>Parcela</th>
+          <th class="right">Valor</th>
+          <th>Tipo</th>
+          <th>Categoria</th>
+          <th>Pessoa</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for lancamento in lancamentos %}
+          <tr>
+            <td class="nowrap">{{ lancamento.data|date:"d/m"|default:"—" }}</td>
+            <td>
+              <div>{{ lancamento.estabelecimento|default:lancamento.descricao_original }}</div>
+              {% if lancamento.descricao_original and lancamento.descricao_original != lancamento.estabelecimento %}
+                <div class="tiny muted">{{ lancamento.descricao_original }}</div>
+              {% endif %}
+            </td>
+            <td class="nowrap">{{ lancamento.parcela_label|default:"—" }}</td>
+            <td class="right money {% if lancamento.valor < 0 %}neg{% endif %}">{{ lancamento.valor|brl }}</td>
+            <td><span class="badge {{ lancamento.tipo|tipo_classe }}">{{ lancamento.tipo|tipo_label }}</span></td>
+            <td>
+              {% if lancamento.tipo == "pagamento" %}
+                <span class="muted">—</span>
+              {% else %}
+                <form method="post" action="{% url 'categorizar_lancamento' lancamento.pk %}" class="inline-form auto-submit">
+                  {% csrf_token %}
+                  <input type="hidden" name="next" value="{{ request.path }}">
+                  <select name="categoria" aria-label="Categoria">
+                    <option value="">Sem categoria</option>
+                    {% for categoria in categorias %}
+                      <option value="{{ categoria.pk }}" {% if lancamento.categoria and lancamento.categoria.pk == categoria.pk %}selected{% endif %}>{{ categoria.nome }}</option>
+                    {% endfor %}
+                  </select>
+                  <select name="pessoa" aria-label="Pessoa">
+                    <option value="">Sem pessoa</option>
+                    {% for pessoa in pessoas %}
+                      <option value="{{ pessoa.pk }}" {% if lancamento.pessoa and lancamento.pessoa.pk == pessoa.pk %}selected{% endif %}>{{ pessoa.nome }}</option>
+                    {% endfor %}
+                  </select>
+                  <label class="check-label" title="Criar regra para este estabelecimento">
+                    <input type="checkbox" name="criar_regra" value="1"> regra
+                  </label>
+                  <button class="btn btn-ghost btn-sm" type="submit">Salvar</button>
+                </form>
+              {% endif %}
+            </td>
+            <td>
+              {% if lancamento.tipo == "pagamento" %}
+                <span class="muted">—</span>
+              {% else %}
+                {{ lancamento.pessoa.nome|default:"—" }}
+              {% endif %}
+            </td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="7" class="muted center">Nenhum lançamento.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

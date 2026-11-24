@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+
+{% block title %}Regras — Fatura Insight{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1 class="page-title">Regras de categorização</h1>
+    <p class="page-subtitle">Automatize categoria e pessoa para estabelecimentos recorrentes.</p>
+  </div>
+  <div class="actions">
+    <form method="post" action="{% url 'aplicar_regras' %}">
+      {% csrf_token %}
+      <button class="btn btn-ghost" type="submit">Aplicar regras agora</button>
+    </form>
+  </div>
+</div>
+
+<div class="card mb-16">
+  <h2 class="card-title mb-16">Regras cadastradas</h2>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Padrão</th>
+          <th>Tipo</th>
+          <th>Categoria</th>
+          <th>Pessoa</th>
+          <th class="right">Prioridade</th>
+          <th>Ativa</th>
+          <th class="right">Ação</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for regra in regras %}
+          <tr>
+            <td>{{ regra.padrao }}{% if regra.nome %}<div class="tiny muted">{{ regra.nome }}</div>{% endif %}</td>
+            <td>{{ regra.get_tipo_display }}</td>
+            <td>{% if regra.categoria %}{{ regra.categoria.nome }}{% else %}<span class="muted">—</span>{% endif %}</td>
+            <td>{% if regra.pessoa %}{{ regra.pessoa.nome }}{% else %}<span class="muted">—</span>{% endif %}</td>
+            <td class="right">{{ regra.prioridade }}</td>
+            <td>{% if regra.ativo %}<span class="badge badge-green">Sim</span>{% else %}<span class="badge badge-gray">Não</span>{% endif %}</td>
+            <td class="right">
+              <form method="post" action="{% url 'excluir_regra' regra.pk %}" onsubmit="return confirm('Excluir esta regra?');">
+                {% csrf_token %}
+                <button class="btn btn-danger btn-sm" type="submit">Excluir</button>
+              </form>
+            </td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="7" class="muted center">Nenhuma regra cadastrada.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p class="tiny muted mt-8">
+    Regras são aplicadas na importação e ao clicar em “Aplicar regras agora”, apenas em lançamentos sem categoria/pessoa.
+  </p>
+</div>
+
+<div class="card">
+  <h2 class="card-title mb-16">Nova regra</h2>
+  <form method="post">
+    {% csrf_token %}
+    <div class="form-grid">
+      {% include "faturas/_form.html" %}
+    </div>
+    <div class="form-actions">
+      <button class="btn btn-primary" type="submit">Criar regra</button>
+    </div>
+  </form>
+</div>
+{% endblock %}

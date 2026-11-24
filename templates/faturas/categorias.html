@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+
+{% block title %}Categorias — Fatura Insight{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1 class="page-title">Categorias</h1>
+    <p class="page-subtitle">Organize os gastos por tipo (mercado, transporte, lazer...).</p>
+  </div>
+</div>
+
+<div class="grid grid-2">
+  <div class="card">
+    <h2 class="card-title mb-16">Categorias cadastradas</h2>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>Nome</th><th>Essencial</th><th class="right">Lançamentos</th><th class="right">Ação</th></tr>
+        </thead>
+        <tbody>
+          {% for categoria in categorias %}
+            <tr>
+              <td>
+                <span class="tag"><span class="dot" style="background: {{ categoria.cor }}"></span>{{ categoria.nome }}</span>
+              </td>
+              <td>{% if categoria.essencial %}<span class="badge badge-blue">Sim</span>{% else %}<span class="muted">Não</span>{% endif %}</td>
+              <td class="right">{{ categoria.qtd }}</td>
+              <td class="right">
+                <form method="post" action="{% url 'excluir_categoria' categoria.pk %}" onsubmit="return confirm('Excluir a categoria {{ categoria.nome }}?');">
+                  {% csrf_token %}
+                  <button class="btn btn-danger btn-sm" type="submit">Excluir</button>
+                </form>
+              </td>
+            </tr>
+          {% empty %}
+            <tr><td colspan="4" class="muted center">Nenhuma categoria cadastrada.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <p class="tiny muted mt-8">Categorias em uso não podem ser excluídas.</p>
+  </div>
+
+  <div class="card">
+    <h2 class="card-title mb-16">Nova categoria</h2>
+    <form method="post">
+      {% csrf_token %}
+      {% include "faturas/_form.html" %}
+      <div class="form-actions">
+        <button class="btn btn-primary" type="submit">Criar categoria</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}

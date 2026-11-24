@@ -1,0 +1,182 @@
+"""Utilitários de leitura de valores e datas em documentos brasileiros."""
+
+from __future__ import annotations
+
+import re
+from datetime import date
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+
+MESES = {
+    "JAN": 1,
+    "FEV": 2,
+    "MAR": 3,
+    "ABR": 4,
+    "MAI": 5,
+    "JUN": 6,
+    "JUL": 7,
+    "AGO": 8,
+    "SET": 9,
+    "OUT": 10,
+    "NOV": 11,
+    "DEZ": 12,
+}
+
+MESES_NOME = {
+    1: "janeiro",
+    2: "fevereiro",
+    3: "março",
+    4: "abril",
+    5: "maio",
+    6: "junho",
+    7: "julho",
+    8: "agosto",
+    9: "setembro",
+    10: "outubro",
+    11: "novembro",
+    12: "dezembro",
+}
+
+_CENTAVOS = Decimal("0.01")
+
+
+def q2(valor: Decimal | int | float | str) -> Decimal:
+    """Arredonda para centavos (meio para cima, como as instituições financeiras)."""
+    return Decimal(valor).quantize(_CENTAVOS, rounding=ROUND_HALF_UP)
+
+
+def parse_moeda(texto: str | None) -> Decimal | None:
+    """Converte valores monetários nos formatos ``1.234,56`` e ``1,234.56``.
+
+    Aceita símbolo de moeda, espaços, sinal de menos tipográfico (U+2212)
+    e parênteses para negativos.
+    """
+    if texto is None:
+        return None
+
+    bruto = str(texto).strip()
+    if not bruto:
+        return None
+
+    bruto = (
+        bruto.replace("\u00a0", " ")
+        .replace("R$", "")
+        .replace("r$", "")
+        .replace("−", "-")
+        .replace("–", "-")
+        .replace("—", "-")
+    )
+
+    negativo = False
+    bruto = bruto.strip()
+    if bruto.startswith("(") and bruto.endswith(")"):
+        negativo = True
+        bruto = bruto[1:-1]
+    bruto = bruto.strip()
+    if bruto.startswith("-"):
+        negativo = True
+        bruto = bruto[1:]
+
+    limpo = re.sub(r"[^0-9.,]", "", bruto)
+    if not limpo:
+        return None
+
+    if "," in limpo and "." in limpo:
+        if limpo.rfind(",") > limpo.rfind("."):
+            # 1.234,56 (pt-BR)
+            limpo = limpo.replace(".", "").replace(",", ".")
+        else:
+            # 1,234.56 (en-US)
+            limpo = limpo.replace(",", "")
+    elif "," in limpo:
+        limpo = limpo.replace(".", "").replace(",", ".")
+    elif limpo.count(".") == 1:
+        inteiro, decimal = limpo.split(".")
+        # "1.234" costuma ser milhar no Brasil; "10.00" é decimal.
+        if len(decimal) == 3 and inteiro not in ("", "0"):
+            limpo = inteiro + decimal
+
+    try:
+        valor = Decimal(limpo)
+    except InvalidOperation:
+        return None
+
+    if negativo:
+        valor = -valor
+    return valor.quantize(_CENTAVOS, rounding=ROUND_HALF_UP)
+
+
+def parse_percentual(texto: str | None) -> Decimal | None:
+    """Converte ``16,1`` em ``Decimal('16.1')`` sem arredondar para centavos."""
+    if texto is None:
+        return None
+    limpo = re.sub(r"[^0-9,.\-]", "", str(texto))
+    if not limpo:
+        return None
+    if "," in limpo and "." in limpo:
+        limpo = limpo.replace(".", "").replace(",", ".")
+    elif "," in limpo:
+        limpo = limpo.replace(",", ".")
+    try:
+        return Decimal(limpo)
+    except InvalidOperation:
+        return None
+
+
+def parse_data_extenso(texto: str | None) -> date | None:
+    """Converte ``23 NOV 2026`` (ou ``23 NOV``) em ``date``."""
+    if not texto:
+        return None
+    achado = re.search(r"(\d{1,2})\s+([A-Za-z]{3})\.?\s*(\d{2,4})?", texto)
+    if not achado:
+        return None
+    dia = int(achado.group(1))
+    mes = MESES.get(achado.group(2).upper()[:3])
+    if not mes:
+        return None
+    ano_txt = achado.group(3)
+    ano = int(ano_txt) if ano_txt else date.today().year
+    if ano < 100:
+        ano += 2000
+    try:
+        return date(ano, mes, dia)
+    except ValueError:
+        return None
+
+
+def inferir_ano(
+    dia: int,
+    mes: int,
+    inicio: date | None,
+    fim: date | None,
+) -> int:
+    """Escolhe o ano provável de uma data sem ano (ex.: ``15 OUT``) dentro do período."""
+    if fim is None:
+        return date.today().year
+    candidatos = [fim.year, fim.year - 1, fim.year + 1]
+    if inicio is not None:
+        for ano in candidatos:
+            try:
+                candidato = date(ano, mes, dia)
+            except ValueError:
+                continue
+            if inicio <= candidato <= fim:
+                return ano
+    return fim.year
+
+
+def formatar_moeda(valor: Decimal | float | int | None) -> str:
+    """Formata ``Decimal('1212.4')`` como ``R$ 1.212,40``."""
+    if valor is None:
+        return "—"
+    texto = f"{Decimal(valor):,.2f}"
+    texto = texto.replace(",", "X").replace(".", ",").replace("X", ".")
+    if texto.startswith("-"):
+        return "-R$ " + texto[1:]
+    return "R$ " + texto
+
+
+def formatar_percentual(valor: Decimal | float | int | None, casas: int = 2) -> str:
+    if valor is None:
+        return "—"
+    texto = f"{Decimal(valor):.{casas}f}".replace(".", ",")
+    return texto + "%"

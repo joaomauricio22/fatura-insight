@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+
+{% block title %}Importar fatura — Fatura Insight{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1 class="page-title">Importar fatura</h1>
+    <p class="page-subtitle">Envie o PDF da fatura. Todo o processamento acontece na sua máquina.</p>
+  </div>
+</div>
+
+<div class="grid grid-2">
+  <div class="card">
+    <form method="post" enctype="multipart/form-data">
+      {% csrf_token %}
+      {% include "faturas/_form.html" %}
+      <div class="form-actions">
+        <button class="btn btn-primary" type="submit">Importar PDF</button>
+        <a class="btn btn-ghost" href="{% url 'dashboard' %}">Cancelar</a>
+      </div>
+    </form>
+  </div>
+
+  <div class="card">
+    <h2 class="card-title">Como funciona</h2>
+    <ol class="small muted" style="padding-left: 18px; line-height: 1.8;">
+      <li>O PDF é lido localmente, sem envio para serviços externos.</li>
+      <li>O banco é identificado e o layout é interpretado.</li>
+      <li>Os lançamentos são conferidos contra o total da fatura.</li>
+      <li>Você revisa os dados e confirma a importação.</li>
+      <li>Depois, categoriza os gastos e atribui a quem pertencem.</li>
+    </ol>
+
+    <div class="alert alert-info small mt-12">
+      <strong>Bancos suportados:</strong> Nubank (completo).
+      Mercado Pago e Itaú já são reconhecidos, mas os layouts ainda estão em desenvolvimento.
+    </div>
+
+    <div class="alert alert-warn small">
+      <strong>PDF protegido?</strong> Algumas faturas pedem senha. Informe no campo acima;
+      a senha não é armazenada.
+    </div>
+  </div>
+</div>
+{% endblock %}

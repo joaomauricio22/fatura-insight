@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+
+{% block title %}Pessoas — Fatura Insight{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1 class="page-title">Pessoas</h1>
+    <p class="page-subtitle">Quem participa dos gastos (você, familiares, etc.).</p>
+  </div>
+</div>
+
+<div class="grid grid-2">
+  <div class="card">
+    <h2 class="card-title mb-16">Pessoas cadastradas</h2>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>Nome</th><th class="right">Lançamentos</th><th class="right">Ação</th></tr>
+        </thead>
+        <tbody>
+          {% for pessoa in pessoas %}
+            <tr>
+              <td>
+                <span class="tag"><span class="dot" style="background: {{ pessoa.cor }}"></span>{{ pessoa.nome }}</span>
+              </td>
+              <td class="right">{{ pessoa.qtd }}</td>
+              <td class="right">
+                <form method="post" action="{% url 'excluir_pessoa' pessoa.pk %}" onsubmit="return confirm('Excluir {{ pessoa.nome }}?');">
+                  {% csrf_token %}
+                  <button class="btn btn-danger btn-sm" type="submit">Excluir</button>
+                </form>
+              </td>
+            </tr>
+          {% empty %}
+            <tr><td colspan="3" class="muted center">Nenhuma pessoa cadastrada.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <p class="tiny muted mt-8">Pessoas em uso não podem ser excluídas.</p>
+  </div>
+
+  <div class="card">
+    <h2 class="card-title mb-16">Nova pessoa</h2>
+    <form method="post">
+      {% csrf_token %}
+      {% include "faturas/_form.html" %}
+      <div class="form-actions">
+        <button class="btn btn-primary" type="submit">Cadastrar pessoa</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}

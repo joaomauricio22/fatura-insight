@@ -1,0 +1,145 @@
+from datetime import date
+from decimal import Decimal
+
+import pytest
+from django.urls import reverse
+
+from faturas.models import Cartao, Categoria, Fatura, Lancamento, Pagamento, Pessoa, Rateio
+
+
+@pytest.fixture
+def fatura(db):
+    cartao = Cartao.objects.create(nome="Nubank", banco="nubank")
+    fatura = Fatura.objects.create(
+        cartao=cartao,
+        competencia="2026-11",
+        banco_detectado="nubank",
+        data_vencimento=date(2026, 11, 23),
+        valor_total=Decimal("1000.00"),
+        valor_minimo=Decimal("150.00"),
+        taxa_rotativo_mes=Decimal("16.1"),
+        taxa_atraso_mes=Decimal("17.1"),
+        multa_pct=Decimal("2"),
+        status="confirmada",
+    )
+    lancamento = Lancamento.objects.create(
+        fatura=fatura,
+        data=date(2026, 10, 15),
+        descricao_original="Mercado Teste",
+        estabelecimento="Mercado Teste",
+        valor=Decimal("1000.00"),
+        tipo="compra",
+    )
+    Rateio.objects.create(lancamento=lancamento, valor=Decimal("1000.00"))
+    return fatura
+
+
+@pytest.mark.django_db
+def test_reconciliacao_do_modelo(fatura):
+    assert fatura.reconciliado
+    assert fatura.total_calculado == Decimal("1000.00")
+    assert fatura.diferenca_reconciliacao == Decimal("0.00")
+
+
+@pytest.mark.django_db
+def test_resultado_juros_do_modelo(fatura):
+    resultado = fatura.resultado_juros(hoje=date(2026, 11, 24))
+    assert resultado is not None
+    assert resultado.status == "em_atraso"
+    assert resultado.dias_atraso == 1
+    assert resultado.total_encargos > 0
+
+
+@pytest.mark.django_db
+def test_pagamento_altera_resultado(fatura):
+    Pagamento.objects.create(
+        fatura=fatura, data=date(2026, 11, 20), valor=Decimal("1000.00")
+    )
+    resultado = fatura.resultado_juros(hoje=date(2026, 11, 24))
+    assert resultado.status == "paga"
+    assert resultado.total_encargos == Decimal("0.00")
+
+
+@pytest.mark.django_db
+def test_paginas_principais_respondem(client, fatura):
+    paginas = [
+        reverse("dashboard"),
+        reverse("importar"),
+        reverse("lancamentos"),
+        reverse("cartoes"),
+        reverse("categorias"),
+        reverse("pessoas"),
+        reverse("regras"),
+        reverse("fatura_detalhe", args=[fatura.pk]),
+        reverse("revisar_fatura", args=[fatura.pk]),
+    ]
+    for url in paginas:
+        resposta = client.get(url)
+        assert resposta.status_code == 200, f"{url} retornou {resposta.status_code}"
+
+
+@pytest.mark.django_db
+def test_categorizar_lancamento(client, fatura):
+    categoria = Categoria.objects.get(nome="Mercado")
+    pessoa = Pessoa.objects.create(nome="João")
+    lancamento = fatura.lancamentos.first()
+
+    resposta = client.post(
+        reverse("categorizar_lancamento", args=[lancamento.pk]),
+        {"categoria": categoria.pk, "pessoa": pessoa.pk},
+    )
+
+    assert resposta.status_code == 302
+    rateio = lancamento.rateios.first()
+    rateio.refresh_from_db()
+    assert rateio.categoria == categoria
+    assert rateio.pessoa == pessoa
+
+
+@pytest.mark.django_db
+def test_categorizar_criando_regra(client, fatura):
+    categoria = Categoria.objects.get(nome="Mercado")
+    lancamento = fatura.lancamentos.first()
+
+    client.post(
+        reverse("categorizar_lancamento", args=[lancamento.pk]),
+        {"categoria": categoria.pk, "criar_regra": "1"},
+    )
+
+    from faturas.models import Regra
+
+    regra = Regra.objects.get(padrao="Mercado Teste")
+    assert regra.categoria == categoria
+
+
+@pytest.mark.django_db
+def test_registrar_pagamento(client, fatura):
+    resposta = client.post(
+        reverse("registrar_pagamento", args=[fatura.pk]),
+        {"data": "2026-11-24", "valor": "250.00", "observacao": "parcial"},
+    )
+    assert resposta.status_code == 302
+    pagamento = fatura.pagamentos.first()
+    assert pagamento.valor == Decimal("250.00")
+    assert fatura.valor_pago == Decimal("250.00")
+
+
+@pytest.mark.django_db
+def test_excluir_pagamento(client, fatura):
+    pagamento = Pagamento.objects.create(
+        fatura=fatura, data=date(2026, 11, 20), valor=Decimal("100.00")
+    )
+    resposta = client.post(reverse("excluir_pagamento", args=[pagamento.pk]))
+    assert resposta.status_code == 302
+    assert not Pagamento.objects.filter(pk=pagamento.pk).exists()
+
+
+@pytest.mark.django_db
+def test_fatura_sem_dados_de_juros_nao_quebra(client):
+    fatura = Fatura.objects.create(
+        competencia="2026-11",
+        banco_detectado="nubank",
+        status="confirmada",
+    )
+    resposta = client.get(reverse("fatura_detalhe", args=[fatura.pk]))
+    assert resposta.status_code == 200

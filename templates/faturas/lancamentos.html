@@ -1,0 +1,121 @@
+{% extends "base.html" %}
+{% load faturas_extras %}
+
+{% block title %}Lançamentos — Fatura Insight{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1 class="page-title">Lançamentos</h1>
+    <p class="page-subtitle">{{ total }} lançamento{{ total|pluralize }} encontrado{{ total|pluralize }}.</p>
+  </div>
+</div>
+
+<div class="card mb-16">
+  <form method="get">
+    <div class="form-grid">
+      <div class="field">
+        <label for="q">Buscar</label>
+        <input id="q" name="q" value="{{ busca }}" placeholder="Estabelecimento ou descrição">
+      </div>
+      <div class="field">
+        <label for="categoria">Categoria</label>
+        <select id="categoria" name="categoria">
+          <option value="">Todas</option>
+          {% for categoria in categorias %}
+            <option value="{{ categoria.pk }}" {% if categoria_id == categoria.pk|stringformat:"s" %}selected{% endif %}>{{ categoria.nome }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="field">
+        <label for="pessoa">Pessoa</label>
+        <select id="pessoa" name="pessoa">
+          <option value="">Todas</option>
+          {% for pessoa in pessoas %}
+            <option value="{{ pessoa.pk }}" {% if pessoa_id == pessoa.pk|stringformat:"s" %}selected{% endif %}>{{ pessoa.nome }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="field">
+        <label for="tipo">Tipo</label>
+        <select id="tipo" name="tipo">
+          <option value="">Todos</option>
+          {% for valor, rotulo in tipos %}
+            <option value="{{ valor }}" {% if tipo == valor %}selected{% endif %}>{{ rotulo }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="form-actions field-full">
+        <button class="btn btn-primary" type="submit">Filtrar</button>
+        <a class="btn btn-ghost" href="{% url 'lancamentos' %}">Limpar</a>
+      </div>
+    </div>
+  </form>
+</div>
+
+<div class="card">
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Data</th>
+          <th>Fatura</th>
+          <th>Descrição</th>
+          <th>Tipo</th>
+          <th class="right">Valor</th>
+          <th>Categoria</th>
+          <th>Pessoa</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for lancamento in pagina %}
+          <tr>
+            <td class="nowrap">{{ lancamento.data|date:"d/m/Y"|default:"—" }}</td>
+            <td class="nowrap">
+              <a href="{% url 'fatura_detalhe' lancamento.fatura.pk %}">
+                {{ lancamento.fatura.mes_referencia }}
+              </a>
+            </td>
+            <td>
+              <div>{{ lancamento.estabelecimento|default:lancamento.descricao_original }}</div>
+              {% if lancamento.parcela_label %}
+                <div class="tiny muted">Parcela {{ lancamento.parcela_label }}</div>
+              {% endif %}
+            </td>
+            <td><span class="badge {{ lancamento.tipo|tipo_classe }}">{{ lancamento.tipo|tipo_label }}</span></td>
+            <td class="right money {% if lancamento.valor < 0 %}neg{% endif %}">{{ lancamento.valor|brl }}</td>
+            <td>
+              {% if lancamento.categoria %}
+                <span class="tag"><span class="dot" style="background: {{ lancamento.categoria.cor }}"></span>{{ lancamento.categoria.nome }}</span>
+              {% else %}
+                <span class="muted">—</span>
+              {% endif %}
+            </td>
+            <td>
+              {% if lancamento.pessoa %}
+                <span class="tag"><span class="dot" style="background: {{ lancamento.pessoa.cor }}"></span>{{ lancamento.pessoa.nome }}</span>
+              {% else %}
+                <span class="muted">—</span>
+              {% endif %}
+            </td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="7" class="muted center">Nenhum lançamento encontrado.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  {% if pagina.paginator.num_pages > 1 %}
+    <div class="pagination">
+      {% if pagina.has_previous %}
+        <a class="btn btn-ghost btn-sm" href="{% querystring page=pagina.previous_page_number %}">Anterior</a>
+      {% endif %}
+      <span class="small muted">Página {{ pagina.number }} de {{ pagina.paginator.num_pages }}</span>
+      {% if pagina.has_next %}
+        <a class="btn btn-ghost btn-sm" href="{% querystring page=pagina.next_page_number %}">Próxima</a>
+      {% endif %}
+    </div>
+  {% endif %}
+</div>
+{% endblock %}

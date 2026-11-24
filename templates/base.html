@@ -1,0 +1,46 @@
+{% load static %}
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Fatura Insight{% endblock %}</title>
+  <link rel="stylesheet" href="{% static 'css/app.css' %}">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="{% url 'dashboard' %}">Fatura<span>Insight</span></a>
+      <nav class="nav">
+        <a href="{% url 'dashboard' %}" class="{% if request.resolver_match.url_name == 'dashboard' %}active{% endif %}">Painel</a>
+        <a href="{% url 'importar' %}" class="{% if request.resolver_match.url_name == 'importar' %}active{% endif %}">Importar</a>
+        <a href="{% url 'lancamentos' %}" class="{% if request.resolver_match.url_name == 'lancamentos' %}active{% endif %}">Lançamentos</a>
+        <a href="{% url 'cartoes' %}" class="{% if request.resolver_match.url_name == 'cartoes' %}active{% endif %}">Cartões</a>
+        <a href="{% url 'categorias' %}" class="{% if request.resolver_match.url_name == 'categorias' %}active{% endif %}">Categorias</a>
+        <a href="{% url 'pessoas' %}" class="{% if request.resolver_match.url_name == 'pessoas' %}active{% endif %}">Pessoas</a>
+        <a href="{% url 'regras' %}" class="{% if request.resolver_match.url_name == 'regras' %}active{% endif %}">Regras</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    {% if messages %}
+      <ul class="messages">
+        {% for message in messages %}
+          <li class="message {{ message.tags }}">{{ message }}</li>
+        {% endfor %}
+      </ul>
+    {% endif %}
+
+    {% block content %}{% endblock %}
+  </main>
+
+  <script>
+    document.addEventListener("change", function (event) {
+      if (!event.target.matches("select")) return;
+      const form = event.target.closest("form.auto-submit");
+      if (form) form.requestSubmit();
+    });
+  </script>
+</body>
+</html>

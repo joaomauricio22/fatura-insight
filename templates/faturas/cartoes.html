@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+
+{% block title %}Cartões — Fatura Insight{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1 class="page-title">Cartões</h1>
+    <p class="page-subtitle">Cadastre os cartões para separar as faturas e definir a pessoa padrão.</p>
+  </div>
+</div>
+
+<div class="grid grid-2">
+  <div class="card">
+    <h2 class="card-title mb-16">Cartões cadastrados</h2>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>Cartão</th><th>Banco</th><th>Final</th><th>Pessoa padrão</th><th class="right">Faturas</th></tr>
+        </thead>
+        <tbody>
+          {% for cartao in cartoes %}
+            <tr>
+              <td>{{ cartao.nome }}</td>
+              <td>{{ cartao.get_banco_display }}</td>
+              <td>{{ cartao.final|default:"—" }}</td>
+              <td>{% if cartao.pessoa_padrao %}{{ cartao.pessoa_padrao.nome }}{% else %}<span class="muted">—</span>{% endif %}</td>
+              <td class="right">{{ cartao.qtd_faturas }}</td>
+            </tr>
+          {% empty %}
+            <tr><td colspan="5" class="muted center">Nenhum cartão cadastrado.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <p class="tiny muted mt-8">Se nenhum cartão for escolhido na importação, um é criado automaticamente pelo banco detectado.</p>
+  </div>
+
+  <div class="card">
+    <h2 class="card-title mb-16">Novo cartão</h2>
+    <form method="post">
+      {% csrf_token %}
+      {% include "faturas/_form.html" %}
+      <div class="form-actions">
+        <button class="btn btn-primary" type="submit">Salvar cartão</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}

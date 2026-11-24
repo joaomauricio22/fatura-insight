@@ -1,0 +1,39 @@
+from django.urls import path
+
+from . import views
+
+urlpatterns = [
+    path("", views.dashboard, name="dashboard"),
+    path("importar/", views.importar, name="importar"),
+    path("faturas/<int:pk>/", views.fatura_detalhe, name="fatura_detalhe"),
+    path("faturas/<int:pk>/revisar/", views.revisar_fatura, name="revisar_fatura"),
+    path("faturas/<int:pk>/reabrir/", views.reabrir_fatura, name="reabrir_fatura"),
+    path(
+        "faturas/<int:pk>/pagamentos/",
+        views.registrar_pagamento,
+        name="registrar_pagamento",
+    ),
+    path(
+        "pagamentos/<int:pk>/excluir/",
+        views.excluir_pagamento,
+        name="excluir_pagamento",
+    ),
+    path("lancamentos/", views.lancamentos, name="lancamentos"),
+    path(
+        "lancamentos/<int:pk>/categorizar/",
+        views.categorizar_lancamento,
+        name="categorizar_lancamento",
+    ),
+    path("cartoes/", views.cartoes, name="cartoes"),
+    path("categorias/", views.categorias, name="categorias"),
+    path(
+        "categorias/<int:pk>/excluir/",
+        views.excluir_categoria,
+        name="excluir_categoria",
+    ),
+    path("pessoas/", views.pessoas, name="pessoas"),
+    path("pessoas/<int:pk>/excluir/", views.excluir_pessoa, name="excluir_pessoa"),
+    path("regras/", views.regras, name="regras"),
+    path("regras/<int:pk>/excluir/", views.excluir_regra, name="excluir_regra"),
+    path("regras/aplicar/", views.aplicar_regras_agora, name="aplicar_regras"),
+]
