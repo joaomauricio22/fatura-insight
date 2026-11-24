@@ -404,12 +404,16 @@ def revisar_fatura(request, pk: int):
             return redirect("fatura_detalhe", pk=fatura.pk)
         if acao == "excluir_lancamento":
             lancamento_id = request.POST.get("lancamento")
-            apagados, _ = Lancamento.objects.filter(
-                pk=lancamento_id,
-                fatura__status__in=["revisao", "confirmada"],
-            ).delete()
+            with transaction.atomic():
+                if not _reservar_fatura_para_edicao(fatura.pk):
+                    return _negar_alteracao_duplicada(request, fatura.pk)
+                apagados, _ = Lancamento.objects.filter(
+                    pk=lancamento_id,
+                    fatura_id=fatura.pk,
+                ).delete()
             if not apagados:
-                return _negar_alteracao_duplicada(request, fatura.pk)
+                messages.warning(request, "Lançamento não encontrado nesta fatura.")
+                return redirect("revisar_fatura", pk=fatura.pk)
             messages.info(request, "Lançamento removido da fatura.")
             return redirect("revisar_fatura", pk=fatura.pk)
 

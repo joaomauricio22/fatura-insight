@@ -328,6 +328,33 @@ def test_fatura_duplicada_nao_pode_ser_reativada(client):
 
 
 @pytest.mark.django_db
+def test_excluir_lancamento_nao_aceita_id_de_outra_fatura(client):
+    fatura_a = Fatura.objects.create(
+        competencia="2026-10",
+        banco_detectado="itau",
+        status="revisao",
+    )
+    fatura_b = Fatura.objects.create(
+        competencia="2026-11",
+        banco_detectado="itau",
+        status="revisao",
+    )
+    lancamento_b = Lancamento.objects.create(
+        fatura=fatura_b,
+        estabelecimento="Compra da outra fatura",
+        valor=Decimal("10.00"),
+    )
+
+    resposta = client.post(
+        reverse("revisar_fatura", args=[fatura_a.pk]),
+        {"acao": "excluir_lancamento", "lancamento": lancamento_b.pk},
+    )
+
+    assert resposta.status_code == 302
+    assert Lancamento.objects.filter(pk=lancamento_b.pk).exists()
+
+
+@pytest.mark.django_db
 def test_fatura_duplicada_nao_aceita_pagamento_nem_categorizacao(client):
     fatura = Fatura.objects.create(
         competencia="2026-11",
