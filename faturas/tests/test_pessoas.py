@@ -1,7 +1,7 @@
 import pytest
 from django.urls import reverse
 
-from faturas.forms import CORES_PESSOA, PessoaForm
+from faturas.forms import CORES_PADRAO, PessoaForm
 from faturas.models import Pessoa
 
 pytestmark = pytest.mark.django_db
@@ -33,9 +33,9 @@ def test_form_rejeita_cor_invalida():
 
 @pytest.mark.django_db
 def test_nova_pessoa_recebe_cor_ainda_nao_usada():
-    Pessoa.objects.create(nome="Primeira", cor=CORES_PESSOA[0][1])
+    Pessoa.objects.create(nome="Primeira", cor=CORES_PADRAO[0][1])
     form = PessoaForm()
-    assert form.initial["cor"] == CORES_PESSOA[1][1]
+    assert form.initial["cor"] == CORES_PADRAO[1][1]
 
 
 @pytest.mark.django_db

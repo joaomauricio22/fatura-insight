@@ -24,6 +24,7 @@ urlpatterns = [
     ),
     path("faturas/<int:pk>/revisar/", views.revisar_fatura, name="revisar_fatura"),
     path("faturas/<int:pk>/reabrir/", views.reabrir_fatura, name="reabrir_fatura"),
+    path("faturas/<int:pk>/excluir/", views.excluir_fatura, name="excluir_fatura"),
     path(
         "faturas/<int:pk>/pagamentos/",
         views.registrar_pagamento,

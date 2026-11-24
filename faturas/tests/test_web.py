@@ -305,6 +305,54 @@ def test_fatura_duplicada_nao_entra_nos_totais(client):
 
 
 @pytest.mark.django_db
+def test_filtro_de_cartao_ou_banco_nos_lancamentos(client):
+    cartao_itau = Cartao.objects.create(nome="Itaú Platinum", banco="itau", final="4362")
+    cartao_nu = Cartao.objects.create(nome="Nubank", banco="nubank", final="1234")
+    fatura_itau = Fatura.objects.create(
+        competencia="2026-11",
+        banco_detectado="itau",
+        cartao=cartao_itau,
+    )
+    fatura_nu = Fatura.objects.create(
+        competencia="2026-11",
+        banco_detectado="nubank",
+        cartao=cartao_nu,
+    )
+    fatura_sem_cartao = Fatura.objects.create(
+        competencia="2026-10",
+        banco_detectado="itau",
+    )
+    Lancamento.objects.create(
+        fatura=fatura_itau,
+        estabelecimento="Compra Itaú",
+        valor=Decimal("10.00"),
+    )
+    Lancamento.objects.create(
+        fatura=fatura_nu,
+        estabelecimento="Compra Nubank",
+        valor=Decimal("20.00"),
+    )
+    Lancamento.objects.create(
+        fatura=fatura_sem_cartao,
+        estabelecimento="Compra sem cartão",
+        valor=Decimal("30.00"),
+    )
+
+    resposta = client.get(reverse("lancamentos"), {"cartao": cartao_itau.pk})
+    assert resposta.status_code == 200
+    conteudo = resposta.content.decode()
+    assert "Compra Itaú" in conteudo
+    assert "Compra Nubank" not in conteudo
+    assert "Compra sem cartão" not in conteudo
+
+    resposta = client.get(reverse("lancamentos"), {"cartao": "sem"})
+    conteudo = resposta.content.decode()
+    assert "Compra sem cartão" in conteudo
+    assert "Compra Itaú" not in conteudo
+    assert "Compra Nubank" not in conteudo
+
+
+@pytest.mark.django_db
 def test_fatura_duplicada_nao_pode_ser_reativada(client):
     fatura = Fatura.objects.create(
         competencia="2026-11",

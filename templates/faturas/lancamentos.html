@@ -37,6 +37,18 @@
         </select>
       </div>
       <div class="field">
+        <label for="cartao">Cartão / banco</label>
+        <select id="cartao" name="cartao">
+          <option value="">Todos</option>
+          <option value="sem" {% if cartao_id == "sem" %}selected{% endif %}>Sem cartão</option>
+          {% for cartao in cartoes %}
+            <option value="{{ cartao.pk }}" {% if cartao_id == cartao.pk|stringformat:"s" %}selected{% endif %}>
+              {{ cartao.nome }} — {{ cartao.get_banco_display }}{% if cartao.final %} •••• {{ cartao.final }}{% endif %}
+            </option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="field">
         <label for="tipo">Tipo</label>
         <select id="tipo" name="tipo">
           <option value="">Todos</option>

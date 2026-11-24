@@ -2,16 +2,16 @@ from django.db import migrations
 
 CATEGORIAS = [
     ("Mercado", "#16a34a", True),
-    ("Alimentação", "#f59e0b", True),
-    ("Transporte", "#3b82f6", True),
-    ("Moradia", "#8b5cf6", True),
-    ("Saúde", "#ef4444", True),
-    ("Educação", "#0ea5e9", True),
-    ("Lazer", "#ec4899", False),
-    ("Assinaturas", "#6366f1", False),
-    ("Vestuário", "#14b8a6", False),
-    ("Casa", "#a855f7", False),
-    ("Outros", "#64748b", False),
+    ("Alimentação", "#d97706", True),
+    ("Transporte", "#2563eb", True),
+    ("Moradia", "#7c3aed", True),
+    ("Saúde", "#dc2626", True),
+    ("Educação", "#0891b2", True),
+    ("Lazer", "#db2777", False),
+    ("Assinaturas", "#4f46e5", False),
+    ("Vestuário", "#0d9488", False),
+    ("Casa", "#059669", False),
+    ("Outros", "#475569", False),
 ]
 
 

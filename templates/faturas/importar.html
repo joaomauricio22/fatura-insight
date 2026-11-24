@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load faturas_extras %}
 
 {% block title %}Importar fatura — Fatura Insight{% endblock %}
 
@@ -74,6 +75,62 @@
                   {% csrf_token %}
                   <button class="btn btn-danger btn-sm" type="submit">Esquecer senha</button>
                 </form>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+{% endif %}
+
+{% if faturas_importadas %}
+  <div class="card mt-16">
+    <div class="card-header">
+      <div>
+        <h2 class="card-title">Faturas importadas</h2>
+        <p class="card-subtitle">As 20 faturas mais recentes. Remover apaga também lançamentos, rateios e pagamentos.</p>
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Competência</th>
+            <th>Cartão / banco</th>
+            <th class="right">Total</th>
+            <th>Status</th>
+            <th class="right">Ações</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for fatura in faturas_importadas %}
+            <tr>
+              <td>
+                <a href="{% url 'fatura_detalhe' fatura.pk %}">{{ fatura.mes_referencia }}</a>
+              </td>
+              <td>
+                {{ fatura.get_banco_display }}
+                {% if fatura.cartao %}<div class="tiny muted">{{ fatura.cartao.nome }}</div>{% endif %}
+              </td>
+              <td class="right money">{{ fatura.valor_total|brl }}</td>
+              <td>
+                {% if fatura.status == "revisao" %}
+                  <span class="badge badge-purple">Em revisão</span>
+                {% elif fatura.status == "confirmada" %}
+                  <span class="badge badge-green">Confirmada</span>
+                {% else %}
+                  <span class="badge badge-amber">Duplicada</span>
+                {% endif %}
+              </td>
+              <td class="right">
+                <div class="actions">
+                  <a class="btn btn-ghost btn-sm" href="{% url 'fatura_detalhe' fatura.pk %}">Abrir</a>
+                  <form method="post" action="{% url 'excluir_fatura' fatura.pk %}" onsubmit="return confirm('Remover definitivamente a fatura {{ fatura.mes_referencia }} e todos os seus lançamentos e pagamentos?');">
+                    {% csrf_token %}
+                    <button class="btn btn-danger btn-sm" type="submit">Remover</button>
+                  </form>
+                </div>
               </td>
             </tr>
           {% endfor %}

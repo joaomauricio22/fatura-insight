@@ -28,6 +28,6 @@
 
   <div class="color-preview">
     <span class="dot" data-color-dot style="background: {{ field.value|default:'#475569' }}"></span>
-    <span>Prévia: <strong data-color-name>{% if pessoa_em_edicao %}{{ pessoa_em_edicao.nome }}{% else %}Nova pessoa{% endif %}</strong></span>
+    <span>Prévia: <strong data-color-name>{% if item_em_edicao %}{{ item_em_edicao.nome }}{% else %}{{ rotulo_previa|default:"Novo item" }}{% endif %}</strong></span>
   </div>
 </div>

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 import secrets
 import time
 from pathlib import Path
@@ -16,6 +17,8 @@ from ..parsers import extrair
 from ..parsers.base import ErroImportacao, PdfProtegido
 from .categorizacao import aplicar_regras
 from .senhas import obter_senha_banco, obter_senhas_salvas, salvar_senha_banco
+
+logger = logging.getLogger(__name__)
 
 
 class FaturaDuplicada(ErroImportacao):
@@ -342,3 +345,20 @@ def _registrar_lancamentos(fatura: Fatura, extraida, cartao: Cartao) -> None:
             if rateio and not rateio.pessoa_id:
                 rateio.pessoa_id = cartao.pessoa_padrao_id
                 rateio.save(update_fields=["pessoa"])
+
+
+@transaction.atomic
+def excluir_fatura(fatura: Fatura) -> None:
+    """Remove a fatura e seus registros; apaga o PDF após o commit."""
+    arquivo = fatura.arquivo
+    fatura.delete()
+    if not arquivo:
+        return
+
+    def apagar_arquivo() -> None:
+        try:
+            arquivo.delete(save=False)
+        except Exception:
+            logger.warning("Não foi possível apagar o PDF %s", arquivo.name)
+
+    transaction.on_commit(apagar_arquivo)

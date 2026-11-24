@@ -20,7 +20,7 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_GET, require_POST
 
 from .forms import (
-    CORES_PESSOA,
+    CORES_PADRAO,
     CartaoForm,
     CategoriaForm,
     FaturaCabecalhoForm,
@@ -36,6 +36,7 @@ from .services.arquivos import garantir_arquivo_privado
 from .services.categorizacao import aplicar_regras_em_lote
 from .services.importacao import (
     FaturaDuplicada,
+    excluir_fatura as excluir_fatura_service,
     importar_pdf_de_caminho,
     limpar_temporarios_antigos,
     salvar_pdf_temporario,
@@ -289,6 +290,9 @@ def importar(request):
     contexto = {
         "form": form,
         "senhas_salvas": listar_bancos_com_senha(),
+        "faturas_importadas": Fatura.objects.select_related("cartao").order_by(
+            "-criado_em"
+        )[:20],
     }
     return render(request, "faturas/importar.html", contexto)
 
@@ -380,6 +384,15 @@ def esquecer_senha_banco(request, banco: str):
     nome = dict(Cartao.BANCOS).get(banco, banco)
     remover_senha_banco(banco)
     messages.info(request, f"Senha salva do {nome} removida.")
+    return redirect("importar")
+
+
+@require_POST
+def excluir_fatura(request, pk: int):
+    fatura = get_object_or_404(Fatura, pk=pk)
+    descricao = f"{fatura.get_banco_display()} {fatura.mes_referencia}"
+    excluir_fatura_service(fatura)
+    messages.success(request, f"Fatura {descricao} removida.")
     return redirect("importar")
 
 
@@ -676,6 +689,7 @@ def lancamentos(request):
     busca = request.GET.get("q", "").strip()
     categoria_id = request.GET.get("categoria", "").strip()
     pessoa_id = request.GET.get("pessoa", "").strip()
+    cartao_id = request.GET.get("cartao", "").strip()
     tipo = request.GET.get("tipo", "").strip()
 
     if busca:
@@ -687,6 +701,10 @@ def lancamentos(request):
         consulta = consulta.filter(rateios__categoria_id=categoria_id)
     if pessoa_id:
         consulta = consulta.filter(rateios__pessoa_id=pessoa_id)
+    if cartao_id == "sem":
+        consulta = consulta.filter(fatura__cartao__isnull=True)
+    elif cartao_id.isdigit():
+        consulta = consulta.filter(fatura__cartao_id=cartao_id)
     if tipo:
         consulta = consulta.filter(tipo=tipo)
     if categoria_id or pessoa_id:
@@ -700,9 +718,11 @@ def lancamentos(request):
         "busca": busca,
         "categoria_id": categoria_id,
         "pessoa_id": pessoa_id,
+        "cartao_id": cartao_id,
         "tipo": tipo,
         "categorias": Categoria.objects.all(),
         "pessoas": Pessoa.objects.all(),
+        "cartoes": Cartao.objects.all(),
         "tipos": Lancamento.TIPOS,
         "total": consulta.count(),
     }
@@ -735,6 +755,8 @@ def categorias(request):
     contexto = {
         "form": form,
         "categorias": Categoria.objects.annotate(qtd=Count("rateios")),
+        "paleta_cores": CORES_PADRAO,
+        "rotulo_previa": "Nova categoria",
     }
     return render(request, "faturas/categorias.html", contexto)
 
@@ -757,8 +779,10 @@ def _contexto_pessoas(form, pessoa_em_edicao=None):
     return {
         "form": form,
         "pessoas": Pessoa.objects.annotate(qtd=Count("rateios")),
-        "paleta_cores": CORES_PESSOA,
+        "paleta_cores": CORES_PADRAO,
         "pessoa_em_edicao": pessoa_em_edicao,
+        "item_em_edicao": pessoa_em_edicao,
+        "rotulo_previa": "Nova pessoa",
     }
 
 

@@ -48,6 +48,15 @@ Abra <http://127.0.0.1:8000>.
 5. **Acompanhar**: o painel mostra faturas, atrasos, encargos estimados e totais
    por categoria/pessoa.
 
+## Organização e manutenção
+
+- Pessoas e categorias usam o mesmo seletor de cor: paleta padrão, seletor nativo,
+  código hexadecimal e prévia ao vivo.
+- A tela de importação lista as faturas recentes e permite removê-las com
+  confirmação; lançamentos, rateios, pagamentos e o PDF são apagados.
+- A tela de lançamentos possui filtro por **cartão/banco**, incluindo a opção
+  “Sem cartão”.
+
 ### PDFs protegidos por senha
 
 - Você pode informar a senha no upload ou na tela dedicada que aparece depois.
