@@ -3,14 +3,15 @@ from __future__ import annotations
 import hmac
 import re
 import time
+from datetime import timedelta
 from decimal import Decimal
 from pathlib import Path
 
 from django.contrib import messages
 from django.conf import settings
-from django.core.cache import cache
 from django.core.paginator import Paginator
-from django.db.models import Count, Q, Sum
+from django.db import transaction
+from django.db.models import Count, F, Q, Sum
 from django.http import FileResponse, Http404, HttpResponseRedirect
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -29,7 +30,7 @@ from .forms import (
     RegraForm,
     SenhaPdfForm,
 )
-from .models import Cartao, Categoria, Fatura, Lancamento, Pagamento, Pessoa, Rateio, Regra
+from .models import Cartao, Categoria, Fatura, Lancamento, Pagamento, Pessoa, Rateio, Regra, TentativaPdf
 from .parsers.base import ErroImportacao, PdfProtegido
 from .services.arquivos import garantir_arquivo_privado
 from .services.categorizacao import aplicar_regras_em_lote
@@ -57,26 +58,36 @@ def _caminho_pdf_pendente(token: str):
     return Path(settings.BASE_DIR) / "dados" / "tmp" / f"{token}.pdf"
 
 
-def _chave_tentativas(token: str) -> str:
-    return f"pdf-senha:{token}"
+def _reservar_tentativa_hash(hash_arquivo: str) -> tuple[int, bool]:
+    """Incrementa no banco e devolve ``(tentativas, bloqueado)``."""
+    agora = timezone.now()
+    with transaction.atomic():
+        TentativaPdf.objects.get_or_create(hash_sha256=hash_arquivo)
+        objeto = TentativaPdf.objects.select_for_update().get(pk=hash_arquivo)
+        if objeto.bloqueado_ate and objeto.bloqueado_ate > agora:
+            return objeto.tentativas, True
+        if objeto.atualizado_em < agora - timedelta(seconds=PRAZO_PDF_PENDENTE_SEGUNDOS):
+            TentativaPdf.objects.filter(pk=hash_arquivo).update(
+                tentativas=0,
+                bloqueado_ate=None,
+                atualizado_em=agora,
+            )
+        TentativaPdf.objects.filter(pk=hash_arquivo).update(
+            tentativas=F("tentativas") + 1,
+            atualizado_em=agora,
+        )
+        objeto.refresh_from_db()
+        return objeto.tentativas, False
 
 
-def _chave_cooldown_hash(hash_arquivo: str) -> str:
-    return f"pdf-senha-hash:{hash_arquivo}"
+def _marcar_cooldown_hash(hash_arquivo: str) -> None:
+    TentativaPdf.objects.filter(pk=hash_arquivo).update(
+        bloqueado_ate=timezone.now() + timedelta(seconds=PRAZO_PDF_PENDENTE_SEGUNDOS)
+    )
 
 
-def _chave_tentativas_hash(hash_arquivo: str) -> str:
-    return f"pdf-senha-hash-tentativas:{hash_arquivo}"
-
-
-def _reservar_tentativa_hash(hash_arquivo: str) -> int:
-    chave = _chave_tentativas_hash(hash_arquivo)
-    cache.add(chave, 0, timeout=PRAZO_PDF_PENDENTE_SEGUNDOS)
-    try:
-        return cache.incr(chave)
-    except ValueError:
-        cache.set(chave, 1, timeout=PRAZO_PDF_PENDENTE_SEGUNDOS)
-        return 1
+def _limpar_tentativas_hash(hash_arquivo: str) -> None:
+    TentativaPdf.objects.filter(pk=hash_arquivo).delete()
 
 
 def _remover_arquivo(caminho: Path | None) -> None:
@@ -92,7 +103,6 @@ def _descartar_pdf_pendente(request) -> None:
     dados = request.session.get(SESSION_PDF_PENDENTE)
     if dados:
         token = dados.get("token", "")
-        cache.delete(_chave_tentativas(token))
         caminho = _caminho_pdf_pendente(token)
         if caminho is not None:
             _remover_arquivo(caminho)
@@ -190,14 +200,6 @@ def importar(request):
         except ErroImportacao as exc:
             messages.error(request, str(exc))
         else:
-            if cache.get(_chave_cooldown_hash(hash_arquivo)):
-                _remover_arquivo(caminho)
-                messages.error(
-                    request,
-                    "Muitas tentativas para este PDF. Aguarde 15 minutos antes de tentar novamente.",
-                )
-                return redirect("importar")
-
             cartao_id_novo = (
                 form.cleaned_data["cartao"].pk
                 if form.cleaned_data.get("cartao")
@@ -217,13 +219,9 @@ def importar(request):
                 _remover_arquivo(caminho)
                 return redirect("informar_senha_pdf")
             _descartar_pdf_pendente(request)
-            tentativas_hash = _reservar_tentativa_hash(hash_arquivo)
-            if tentativas_hash > MAX_TENTATIVAS_SENHA:
-                cache.set(
-                    _chave_cooldown_hash(hash_arquivo),
-                    True,
-                    timeout=PRAZO_PDF_PENDENTE_SEGUNDOS,
-                )
+            tentativas_hash, bloqueado = _reservar_tentativa_hash(hash_arquivo)
+            if bloqueado or tentativas_hash > MAX_TENTATIVAS_SENHA:
+                _marcar_cooldown_hash(hash_arquivo)
                 _remover_arquivo(caminho)
                 messages.error(
                     request,
@@ -240,7 +238,7 @@ def importar(request):
                 )
             except FaturaDuplicada as exc:
                 _remover_arquivo(caminho)
-                cache.delete(_chave_tentativas_hash(hash_arquivo))
+                _limpar_tentativas_hash(hash_arquivo)
                 messages.warning(request, str(exc))
                 return redirect("fatura_detalhe", pk=exc.fatura_id)
             except PdfProtegido:
@@ -252,20 +250,14 @@ def importar(request):
                     "criado_em": time.time(),
                     "tentativas": tentativas_hash,
                 }
-                cache.set(
-                    _chave_tentativas(token),
-                    tentativas_hash,
-                    timeout=PRAZO_PDF_PENDENTE_SEGUNDOS,
-                )
                 return redirect("informar_senha_pdf")
             except ErroImportacao as exc:
                 _remover_arquivo(caminho)
-                cache.delete(_chave_tentativas_hash(hash_arquivo))
+                _limpar_tentativas_hash(hash_arquivo)
                 messages.error(request, str(exc))
             else:
                 _remover_arquivo(caminho)
-                cache.delete(_chave_tentativas_hash(hash_arquivo))
-                cache.delete(_chave_cooldown_hash(hash_arquivo))
+                _limpar_tentativas_hash(hash_arquivo)
                 messages.success(
                     request,
                     "Fatura importada. Confira os dados e os lançamentos antes de confirmar.",
@@ -290,19 +282,13 @@ def informar_senha_pdf(request):
         return redirect("importar")
 
     dados, caminho = pendente
-    token = dados["token"]
-    chave_tentativas = _chave_tentativas(token)
     form = SenhaPdfForm(request.POST or None)
 
     if request.method == "POST" and form.is_valid():
         hash_arquivo = dados.get("hash_sha256", "")
-        tentativas = _reservar_tentativa_hash(hash_arquivo)
-        if tentativas > MAX_TENTATIVAS_SENHA:
-            cache.set(
-                _chave_cooldown_hash(hash_arquivo),
-                True,
-                timeout=PRAZO_PDF_PENDENTE_SEGUNDOS,
-            )
+        tentativas, bloqueado = _reservar_tentativa_hash(hash_arquivo)
+        if bloqueado or tentativas > MAX_TENTATIVAS_SENHA:
+            _marcar_cooldown_hash(hash_arquivo)
             _descartar_pdf_pendente(request)
             messages.error(
                 request,
@@ -312,11 +298,6 @@ def informar_senha_pdf(request):
 
         dados["tentativas"] = tentativas
         request.session[SESSION_PDF_PENDENTE] = dados
-        cache.set(
-            chave_tentativas,
-            tentativas,
-            timeout=PRAZO_PDF_PENDENTE_SEGUNDOS,
-        )
         cartao = (
             Cartao.objects.filter(pk=dados.get("cartao_id"), ativo=True).first()
             if dados.get("cartao_id")
@@ -334,25 +315,24 @@ def informar_senha_pdf(request):
             form.add_error("senha", "Senha incorreta. Confira e tente novamente.")
         except FaturaDuplicada as exc:
             _descartar_pdf_pendente(request)
-            cache.delete(_chave_tentativas_hash(hash_arquivo))
+            _limpar_tentativas_hash(hash_arquivo)
             messages.warning(request, str(exc))
             return redirect("fatura_detalhe", pk=exc.fatura_id)
         except ErroImportacao as exc:
             _descartar_pdf_pendente(request)
-            cache.delete(_chave_tentativas_hash(hash_arquivo))
+            _limpar_tentativas_hash(hash_arquivo)
             messages.error(request, str(exc))
             return redirect("importar")
         else:
             _descartar_pdf_pendente(request)
-            cache.delete(_chave_tentativas_hash(hash_arquivo))
-            cache.delete(_chave_cooldown_hash(hash_arquivo))
+            _limpar_tentativas_hash(hash_arquivo)
             messages.success(
                 request,
                 "Fatura importada. Confira os dados e os lançamentos antes de confirmar.",
             )
             return redirect("revisar_fatura", pk=fatura.pk)
 
-    tentativas = int(cache.get(chave_tentativas, dados.get("tentativas", 0)))
+    tentativas = int(dados.get("tentativas", 0))
     contexto = {
         "form": form,
         "nome_arquivo": dados.get("nome", "PDF"),

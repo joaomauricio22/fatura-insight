@@ -33,10 +33,15 @@
   </div>
 {% else %}
   <div class="alert alert-erro">
-    <strong>Divergência de {{ diferenca|brl }}.</strong>
-    Os lançamentos somam {{ fatura.total_calculado|brl }}, mas a fatura informa
-    {{ fatura.valor_total|brl }}. Corrija os dados abaixo ou remova lançamentos
-    incorretos antes de confirmar.
+    {% if diferenca == 0 %}
+      <strong>O total geral bate, mas há divergências por seção.</strong>
+      Corrija os lançamentos antes de confirmar.
+    {% else %}
+      <strong>Divergência de {{ diferenca|brl }}.</strong>
+      Os lançamentos somam {{ fatura.total_calculado|brl }}, mas a fatura informa
+      {{ fatura.valor_total|brl }}. Corrija os dados abaixo ou remova lançamentos
+      incorretos antes de confirmar.
+    {% endif %}
   </div>
 {% endif %}
 
@@ -147,7 +152,7 @@
         Ao confirmar, a fatura passa a contar nos totais do painel e você poderá categorizar os gastos.
       </p>
     </div>
-    <form method="post" onsubmit="return confirm('{% if not reconciliado %}A soma dos lançamentos não bate com o total da fatura. Deseja confirmar mesmo assim?{% else %}Confirmar esta fatura?{% endif %}');">
+    <form method="post" onsubmit="return confirm('{% if not reconciliado %}Há divergências na reconciliação. Deseja confirmar mesmo assim?{% else %}Confirmar esta fatura?{% endif %}');">
       {% csrf_token %}
       <input type="hidden" name="acao" value="confirmar">
       <button class="btn btn-primary" type="submit">Confirmar fatura</button>

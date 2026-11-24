@@ -40,8 +40,12 @@
   </div>
 {% elif not reconciliado %}
   <div class="alert alert-warn">
-    <strong>Atenção:</strong> a soma dos lançamentos não bate com o total da fatura
-    (diferença de {{ diferenca|brl }}).
+    {% if diferenca == 0 %}
+      <strong>Atenção:</strong> o total geral bate, mas há divergências por seção.
+    {% else %}
+      <strong>Atenção:</strong> a soma dos lançamentos não bate com o total da fatura
+      (diferença de {{ diferenca|brl }}).
+    {% endif %}
     <a href="{% url 'revisar_fatura' fatura.pk %}">Revisar dados</a>.
   </div>
 {% endif %}

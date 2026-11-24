@@ -6,7 +6,7 @@ from decimal import Decimal, InvalidOperation
 from uuid import uuid4
 
 from django.db import models
-from django.db.models import Sum
+from django.db.models import Q, Sum
 from django.utils import timezone
 
 from .domain.juros import EntradaJuros, ResultadoJuros, calcular, projetar
@@ -91,6 +91,22 @@ class SenhaBanco(models.Model):
 
     def __str__(self) -> str:
         return self.get_banco_display()
+
+
+class TentativaPdf(models.Model):
+    """Controle persistente de tentativas de senha por hash do PDF."""
+
+    hash_sha256 = models.CharField(max_length=64, primary_key=True)
+    tentativas = models.PositiveIntegerField(default=0)
+    atualizado_em = models.DateTimeField(auto_now=True)
+    bloqueado_ate = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        verbose_name = "tentativa de PDF"
+        verbose_name_plural = "tentativas de PDF"
+
+    def __str__(self) -> str:
+        return f"{self.hash_sha256[:12]}… ({self.tentativas})"
 
 
 class Fatura(models.Model):
@@ -241,11 +257,15 @@ class Fatura(models.Model):
 
     @property
     def reconciliado(self) -> bool:
-        return self.valor_total is not None and abs(self.diferenca_reconciliacao) <= Decimal("0.05")
+        if self.valor_total is None:
+            return False
+        if abs(self.diferenca_reconciliacao) > Decimal("0.05"):
+            return False
+        return not self.avisos_reconciliacao_secoes()
 
     def avisos_reconciliacao_secoes(self) -> list[str]:
         """Confere os subtotais impressos contra os lançamentos atuais."""
-        avisos: list[str] = []
+        subtotais: dict[tuple[str, str | None], Decimal] = {}
         for secao in self.secoes_impressas:
             nome = secao.get("nome")
             valor_impresso = secao.get("subtotal")
@@ -255,12 +275,17 @@ class Fatura(models.Model):
                 subtotal = Decimal(str(valor_impresso))
             except (InvalidOperation, ValueError):
                 continue
-            soma = (
-                self.lancamentos.filter(secao=nome).aggregate(total=Sum("valor"))[
-                    "total"
-                ]
-                or ZERO
-            )
+            chave = (nome, secao.get("portador"))
+            subtotais[chave] = subtotais.get(chave, ZERO) + subtotal
+
+        avisos: list[str] = []
+        for (nome, portador), subtotal in subtotais.items():
+            consulta = self.lancamentos.filter(secao=nome)
+            if portador is not None:
+                consulta = consulta.filter(portador=portador)
+            else:
+                consulta = consulta.filter(Q(portador="") | Q(portador__isnull=True))
+            soma = consulta.aggregate(total=Sum("valor"))["total"] or ZERO
             if abs(subtotal - soma) > Decimal("0.05"):
                 avisos.append(
                     f"Seção “{nome}”: subtotal impresso {formatar_moeda(subtotal)}, "

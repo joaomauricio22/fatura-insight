@@ -55,6 +55,10 @@ Abra <http://127.0.0.1:8000>.
   com limite de 5 verificações por arquivo e cooldown de 15 minutos após o limite.
 - Reenviar o mesmo PDF sem novas credenciais mantém a tentativa em andamento;
   enviar uma senha ou cartão corrigido tenta importar com os novos dados.
+- O contador é persistente e incrementado atomicamente no SQLite. Se uma versão
+  antiga tiver faturas duplicadas, a migração interrompe sem excluir nada; use
+  `manage.py resolver_faturas_duplicadas --manter mais-nova --confirmar` para
+  preservar todos os dados e limpar apenas o hash das cópias.
 - A opção **“Salvar senha para as próximas faturas deste banco”** guarda a senha
   criptografada no banco local. Nas importações seguintes, o app tenta a senha
   salva automaticamente.

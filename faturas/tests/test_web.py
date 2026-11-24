@@ -1,9 +1,12 @@
 from datetime import date
 from decimal import Decimal
+from io import StringIO
 from uuid import uuid4
 
 import pytest
 from django.core.files.base import ContentFile
+from django.core.management import call_command
+from django.core.management.base import CommandError
 from django.db import IntegrityError, transaction
 from django.test import Client
 from django.urls import reverse
@@ -233,6 +236,7 @@ def test_divergencia_por_secao_aparece_mesmo_com_total_correto(client):
         estabelecimento="Compra A",
         valor=Decimal("150.00"),
         secao="Cartão 4362",
+        portador="João",
     )
     Lancamento.objects.create(
         fatura=fatura,
@@ -241,7 +245,7 @@ def test_divergencia_por_secao_aparece_mesmo_com_total_correto(client):
         secao="Outros",
     )
 
-    assert fatura.reconciliado
+    assert not fatura.reconciliado
     avisos = fatura.avisos_reconciliacao_secoes()
     assert len(avisos) == 1
     assert "Cartão 4362" in avisos[0]
@@ -249,6 +253,50 @@ def test_divergencia_por_secao_aparece_mesmo_com_total_correto(client):
     resposta = client.get(reverse("revisar_fatura", args=[fatura.pk]))
     assert resposta.status_code == 200
     assert "Divergências por seção" in resposta.content.decode()
+
+
+@pytest.mark.django_db
+def test_secoes_repetidas_do_mesmo_portador_sao_agregadas():
+    fatura = Fatura.objects.create(
+        competencia="2026-11",
+        banco_detectado="nubank",
+        valor_total=Decimal("200.00"),
+        saldo_anterior=Decimal("0"),
+        secoes_impressas=[
+            {"nome": "Maria Silva", "subtotal": "100.00", "portador": "Maria Silva"},
+            {"nome": "Maria Silva", "subtotal": "100.00", "portador": "Maria Silva"},
+        ],
+    )
+    for final in ("1111", "2222"):
+        Lancamento.objects.create(
+            fatura=fatura,
+            estabelecimento="Compra",
+            valor=Decimal("100.00"),
+            secao="Maria Silva",
+            portador="Maria Silva",
+            final_cartao=final,
+        )
+
+    assert fatura.reconciliado
+    assert fatura.avisos_reconciliacao_secoes() == []
+
+
+@pytest.mark.django_db
+def test_resolver_duplicadas_exige_confirmacao_e_nao_altera_sem_duplicatas():
+    fatura = Fatura.objects.create(competencia="2026-11", hash_sha256="unico")
+
+    with pytest.raises(CommandError):
+        call_command("resolver_faturas_duplicadas", manter="mais-nova")
+
+    call_command(
+        "resolver_faturas_duplicadas",
+        manter="mais-nova",
+        confirmar=True,
+        stdout=StringIO(),
+    )
+
+    fatura.refresh_from_db()
+    assert fatura.hash_sha256 == "unico"
 
 
 @pytest.mark.django_db

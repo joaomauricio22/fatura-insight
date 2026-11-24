@@ -1,17 +1,17 @@
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 import os
 import time
 
 import pytest
-from django.core.cache import cache
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client
 from django.urls import reverse
+from django.utils import timezone
 
 from faturas import views
 from faturas.domain.tipos import FaturaExtraida, LancamentoExtraido
-from faturas.models import Cartao, Fatura, SenhaBanco
+from faturas.models import Cartao, Fatura, SenhaBanco, TentativaPdf
 from faturas.parsers.base import ErroImportacao, PdfProtegido
 from faturas.parsers.itau import ItauParser
 from faturas.services.importacao import (
@@ -24,13 +24,6 @@ from faturas.services.senhas import obter_senha_banco
 
 def _cliente():
     return Client(SERVER_NAME="localhost")
-
-
-@pytest.fixture(autouse=True)
-def _limpar_cache():
-    cache.clear()
-    yield
-    cache.clear()
 
 
 def _fatura_extraida():
@@ -340,6 +333,28 @@ def test_cartao_selecionado_de_outro_banco_e_rejeitado(tmp_path, monkeypatch, se
 
     with pytest.raises(ErroImportacao, match="cartão selecionado"):
         importar_pdf_de_caminho(caminho, cartao=cartao)
+
+
+@pytest.mark.django_db
+def test_contador_de_tentativas_expira_apos_quinze_minutos():
+    hash_arquivo = "a" * 64
+    assert views._reservar_tentativa_hash(hash_arquivo) == (1, False)
+    TentativaPdf.objects.filter(pk=hash_arquivo).update(
+        atualizado_em=timezone.now() - timedelta(minutes=16)
+    )
+    assert views._reservar_tentativa_hash(hash_arquivo) == (1, False)
+
+
+@pytest.mark.django_db
+def test_cooldown_bloqueia_novas_reservas():
+    hash_arquivo = "b" * 64
+    for tentativa in range(1, views.MAX_TENTATIVAS_SENHA + 1):
+        assert views._reservar_tentativa_hash(hash_arquivo) == (tentativa, False)
+    views._marcar_cooldown_hash(hash_arquivo)
+    assert views._reservar_tentativa_hash(hash_arquivo) == (
+        views.MAX_TENTATIVAS_SENHA,
+        True,
+    )
 
 
 def test_limpeza_remove_temporarios_antigos():

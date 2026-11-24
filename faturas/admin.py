@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import Cartao, Categoria, Fatura, Lancamento, Pagamento, Pessoa, Rateio, Regra, SenhaBanco
+from .models import Cartao, Categoria, Fatura, Lancamento, Pagamento, Pessoa, Rateio, Regra, SenhaBanco, TentativaPdf
 
 
 @admin.register(Fatura)
@@ -25,7 +25,7 @@ class LancamentoAdmin(admin.ModelAdmin):
     search_fields = ("estabelecimento", "descricao_original")
 
 
-admin.site.register([Cartao, Categoria, Pessoa, Rateio, Regra, Pagamento, SenhaBanco])
+admin.site.register([Cartao, Categoria, Pessoa, Rateio, Regra, Pagamento, SenhaBanco, TentativaPdf])
 
 admin.site.site_header = "Fatura Insight — administração"
 admin.site.site_title = "Fatura Insight"
