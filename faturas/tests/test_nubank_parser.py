@@ -126,6 +126,11 @@ def test_reconciliacao(fatura):
     assert resultado.diferenca == Decimal("0.00")
 
 
+def test_subtotais_das_secoes_conferem(fatura):
+    resultado = reconciliar(fatura)
+    assert resultado.secoes == []
+
+
 def test_pagamento_nao_entra_como_gasto():
     pagina_4 = PAGINA_4.replace(
         "Fatura anterior R$ 0,00", "Fatura anterior R$ 100,00"

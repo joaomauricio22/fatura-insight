@@ -301,7 +301,7 @@ class NubankParser(ParserFatura):
                 nome = secao.group(1).strip()
                 subtotal = parse_moeda(secao.group(2))
                 if "pagamentos e financiamentos" in nome.lower():
-                    secao_atual = "pagamentos"
+                    secao_atual = nome
                     portador_atual = None
                 else:
                     secao_atual = nome
@@ -347,7 +347,7 @@ class NubankParser(ParserFatura):
         estabelecimento = re.sub(r"\s{2,}", " ", estabelecimento)
 
         minusculo = descricao.lower()
-        if secao == "pagamentos":
+        if secao and "pagamentos e financiamentos" in secao.lower():
             tipo = "pagamento" if minusculo.startswith("pagamento") else "financiamento"
         elif minusculo.startswith("iof"):
             tipo = "iof"
