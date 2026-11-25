@@ -38,15 +38,10 @@ Abra <http://127.0.0.1:8000>.
 ## Fluxo de uso
 
 1. **Importar**: envie o PDF da fatura (e a senha, se o PDF for protegido).
-2. **Revisar**: confira os dados lidos, as taxas e os lançamentos. Se a soma não
-   bater com o total, o app avisa e permite corrigir antes de confirmar. Os
-   subtotais impressos de cada seção também são conferidos.
+2. **Revisar**: compare o PDF original lado a lado com os lançamentos extraídos.
 3. **Confirmar**: a fatura passa a contar nos totais do painel.
-4. **Categorizar**: na tela da fatura, escolha categoria e pessoa de cada
-   lançamento. Marque “regra” para criar uma regra automática para o
-   estabelecimento.
-5. **Acompanhar**: o painel mostra faturas, atrasos, encargos estimados e totais
-   por categoria/pessoa.
+4. **Entender**: acompanhe os gastos do mês, categorias, pessoas e evolução.
+5. **Categorizar**: organize os lançamentos e crie regras automáticas.
 
 ## Organização e manutenção
 
@@ -59,6 +54,10 @@ Abra <http://127.0.0.1:8000>.
   o banco detectado como fallback.
 - As barras de categoria/pessoa usam degradê proporcional ao valor e, ao passar
   o mouse, focar ou clicar, mostram detalhes e abrem os lançamentos filtrados.
+- O painel é mensal: mostra total gasto, comparação, maior categoria, valores sem
+  categoria, evolução de 6 meses e lançamentos recentes.
+- Todo lançamento recebe um rateio inicial automaticamente, mantendo os totais
+  consistentes mesmo antes da categorização.
 
 ### PDFs protegidos por senha
 

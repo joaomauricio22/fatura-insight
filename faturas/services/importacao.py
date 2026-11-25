@@ -12,7 +12,7 @@ from django.conf import settings
 from django.core.files.base import ContentFile
 from django.db import IntegrityError, transaction
 
-from ..models import Cartao, Fatura, Lancamento, Pessoa, Rateio, Regra
+from ..models import Cartao, Fatura, Lancamento, Pessoa, Regra
 from ..parsers import extrair
 from ..parsers.base import ErroImportacao, PdfProtegido
 from .categorizacao import aplicar_regras
@@ -329,7 +329,6 @@ def _registrar_lancamentos(fatura: Fatura, extraida, cartao: Cartao) -> None:
             confianca=item.confianca,
             origem=item.origem,
         )
-        Rateio.objects.create(lancamento=lancamento, valor=item.valor)
         lancamentos.append(lancamento)
 
     regras = list(

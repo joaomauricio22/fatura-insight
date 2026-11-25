@@ -383,6 +383,15 @@ class Lancamento(models.Model):
         data = f"{self.data:%d/%m/%Y}" if self.data else "sem data"
         return f"{data} {self.estabelecimento} {self.valor}"
 
+    def save(self, *args, **kwargs):
+        novo = self.pk is None
+        super().save(*args, **kwargs)
+        if novo and not kwargs.get("raw"):
+            Rateio.objects.get_or_create(
+                lancamento=self,
+                defaults={"valor": self.valor},
+            )
+
     @property
     def rateio_principal(self) -> "Rateio | None":
         return self.rateios.first()

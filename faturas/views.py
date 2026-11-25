@@ -201,6 +201,7 @@ def _redirecionar_seguro(
 
 
 def dashboard(request):
+    sem_faturas = not Fatura.objects.exclude(status="duplicada").exists()
     faturas = list(
         Fatura.objects.exclude(status="duplicada")
         .select_related("cartao")
@@ -209,11 +210,12 @@ def dashboard(request):
     for fatura in faturas:
         fatura.resultado = fatura.resultado_juros()
 
-    em_atraso = [
-        f
-        for f in faturas
-        if f.resultado and f.resultado.status in ("em_atraso", "parcial_em_atraso")
-    ]
+    em_atraso = []
+    for fatura in Fatura.objects.filter(status="confirmada").select_related("cartao"):
+        resultado = fatura.resultado_juros()
+        if resultado and resultado.status in ("em_atraso", "parcial_em_atraso"):
+            fatura.resultado = resultado
+            em_atraso.append(fatura)
     total_encargos = sum(
         (f.resultado.total_encargos for f in em_atraso), ZERO
     )
@@ -268,12 +270,11 @@ def dashboard(request):
         or ZERO
     )
     variacao = None
-    if total_anterior:
+    sem_comparacao = bool(total_gastos and total_anterior <= ZERO)
+    if total_anterior > ZERO:
         variacao = round(
             float((total_gastos - total_anterior) / total_anterior * 100), 1
         )
-    elif total_gastos:
-        variacao = 0.0
 
     sem_categoria = (
         rateios.filter(categoria__isnull=True).aggregate(total=Sum("valor"))["total"]
@@ -325,7 +326,7 @@ def dashboard(request):
         .prefetch_related("rateios__categoria", "rateios__pessoa")
         .order_by("-data", "-id")[:8]
     )
-    pessoa = Pessoa.objects.first()
+    tem_confirmadas = Fatura.objects.filter(status="confirmada").exists()
     contexto = {
         "faturas": faturas,
         "em_atraso": em_atraso,
@@ -334,8 +335,9 @@ def dashboard(request):
         "por_pessoa": por_pessoa,
         "hoje": timezone.localdate(),
         "total_faturas": Fatura.objects.exclude(status="duplicada").count(),
-        "sem_faturas": not faturas,
-        "sem_confirmadas": not meses_disponiveis,
+        "sem_faturas": sem_faturas,
+        "sem_confirmadas": not tem_confirmadas,
+        "sem_competencia": tem_confirmadas and not meses_disponiveis,
         "mes_selecionado": mes_selecionado,
         "mes_rotulo": _rotulo_competencia(mes_selecionado),
         "mes_anterior": mes_anterior,
@@ -348,13 +350,13 @@ def dashboard(request):
         "total_gastos": total_gastos,
         "total_anterior": total_anterior,
         "variacao": variacao,
+        "sem_comparacao": sem_comparacao,
         "variacao_abs": abs(variacao) if variacao is not None else None,
         "sem_categoria": sem_categoria,
         "qtd_lancamentos": qtd_lancamentos,
         "top_categoria": por_categoria[0] if por_categoria else None,
         "tendencia": tendencia,
         "transacoes_recentes": transacoes_recentes,
-        "primeiro_nome": pessoa.nome.split()[0] if pessoa else "",
     }
     return render(request, "faturas/dashboard.html", contexto)
 
@@ -564,7 +566,16 @@ def revisar_fatura(request, pk: int):
             messages.success(request, "Fatura confirmada. Agora você pode categorizar os gastos.")
             return redirect("fatura_detalhe", pk=fatura.pk)
         if acao == "excluir_lancamento":
-            lancamento_id = request.POST.get("lancamento")
+            try:
+                lancamento_id = _converter_id_filtro(
+                    request.POST.get("lancamento", "")
+                )
+            except ValueError:
+                messages.warning(request, "Lançamento inválido.")
+                return redirect("revisar_fatura", pk=fatura.pk)
+            if lancamento_id is None:
+                messages.warning(request, "Informe o lançamento a remover.")
+                return redirect("revisar_fatura", pk=fatura.pk)
             with transaction.atomic():
                 if not _reservar_fatura_para_edicao(fatura.pk):
                     return _negar_alteracao_duplicada(request, fatura.pk)
@@ -590,16 +601,25 @@ def revisar_fatura(request, pk: int):
     else:
         form = FaturaCabecalhoForm(instance=fatura)
 
-    lancamentos = fatura.lancamentos.prefetch_related(
-        "rateios__categoria", "rateios__pessoa"
+    lancamentos = fatura.lancamentos.all()
+    total_calculado = fatura.total_calculado
+    diferenca = fatura.diferenca_reconciliacao
+    total_dentro_tolerancia = fatura.total_dentro_tolerancia
+    avisos_secoes = fatura.avisos_reconciliacao_secoes()
+    reconciliado = (
+        total_dentro_tolerancia and total_calculado is not None and not avisos_secoes
     )
     contexto = {
         "fatura": fatura,
         "form": form,
         "lancamentos": lancamentos,
-        "reconciliado": fatura.reconciliado,
-        "diferenca": fatura.diferenca_reconciliacao,
-        "avisos_secoes": fatura.avisos_reconciliacao_secoes(),
+        "reconciliado": reconciliado,
+        "diferenca": diferenca,
+        "total_calculado": total_calculado,
+        "total_dentro_tolerancia": total_dentro_tolerancia,
+        "avisos_secoes": avisos_secoes,
+        "soma_lancamentos": fatura.soma_lancamentos,
+        "soma_pagamentos": fatura.soma_pagamentos,
         "pdf_url": (
             reverse("baixar_fatura", args=[fatura.pk, fatura.token_arquivo])
             + "?inline=1"
@@ -623,12 +643,15 @@ def baixar_fatura(request, pk: int, token: str):
 
     nome = f"{fatura.banco_detectado or 'fatura'}-{fatura.competencia or 'sem-competencia'}.pdf"
     inline = request.GET.get("inline") == "1"
-    return FileResponse(
+    resposta = FileResponse(
         caminho.open("rb"),
         as_attachment=not inline,
         filename=nome,
         content_type="application/pdf",
     )
+    if inline:
+        resposta["X-Frame-Options"] = "SAMEORIGIN"
+    return resposta
 
 
 def fatura_detalhe(request, pk: int):
@@ -822,7 +845,7 @@ def reabrir_fatura(request, pk: int):
 def lancamentos(request):
     consulta = (
         Lancamento.objects.exclude(fatura__status="duplicada")
-        .select_related("fatura")
+        .select_related("fatura__cartao")
         .prefetch_related("rateios__categoria", "rateios__pessoa")
         .order_by("-data", "-id")
     )
@@ -859,6 +882,9 @@ def lancamentos(request):
         filtro_invalido = True
     if competencia and not _competencia_valida(competencia):
         filtro_invalido = True
+    tipos_validos = {valor for valor, _ in Lancamento.TIPOS}
+    if tipo and tipo not in tipos_validos:
+        filtro_invalido = True
 
     if filtro_invalido:
         consulta = consulta.none()
@@ -868,10 +894,13 @@ def lancamentos(request):
             Q(descricao_original__icontains=busca)
             | Q(estabelecimento__icontains=busca)
         )
+    filtros_rateio = {}
     if categoria_numero is not None:
-        consulta = consulta.filter(rateios__categoria_id=categoria_numero)
+        filtros_rateio["rateios__categoria_id"] = categoria_numero
     if pessoa_numero is not None:
-        consulta = consulta.filter(rateios__pessoa_id=pessoa_numero)
+        filtros_rateio["rateios__pessoa_id"] = pessoa_numero
+    if filtros_rateio:
+        consulta = consulta.filter(**filtros_rateio)
     if fatura_numero is not None:
         consulta = consulta.filter(fatura_id=fatura_numero)
     if _competencia_valida(competencia):

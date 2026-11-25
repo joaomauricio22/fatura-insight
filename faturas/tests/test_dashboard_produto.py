@@ -41,10 +41,9 @@ def test_dashboard_foca_no_mes_selecionado_e_mostra_evolucao(client):
             estabelecimento=nome,
             valor=valor,
         )
-        Rateio.objects.create(
+        Rateio.objects.update_or_create(
             lancamento=lancamento,
-            valor=valor,
-            categoria=categoria,
+            defaults={"valor": valor, "categoria": categoria},
         )
 
     resposta = client.get(reverse("dashboard"))
@@ -101,6 +100,59 @@ def test_filtro_de_competencia_nos_lancamentos(client):
 
 
 @pytest.mark.django_db
+def test_primeiro_mes_sem_base_mostra_sem_comparacao(client):
+    fatura = Fatura.objects.create(
+        competencia="2026-11",
+        banco_detectado="itau",
+        status="confirmada",
+    )
+    Lancamento.objects.create(
+        fatura=fatura,
+        estabelecimento="Compra",
+        valor=Decimal("100.00"),
+    )
+
+    resposta = client.get(reverse("dashboard"))
+    assert resposta.context["sem_comparacao"] is True
+    assert resposta.context["variacao"] is None
+    assert "Sem base" in resposta.content.decode()
+
+
+@pytest.mark.django_db
+def test_fatura_confirmada_sem_competencia_orienta_usuario(client):
+    Fatura.objects.create(
+        competencia="",
+        banco_detectado="itau",
+        status="confirmada",
+    )
+    resposta = client.get(reverse("dashboard"))
+    assert resposta.context["sem_confirmadas"] is False
+    assert resposta.context["sem_competencia"] is True
+    assert "Fatura confirmada sem competência" in resposta.content.decode()
+
+
+@pytest.mark.django_db
+def test_alerta_de_atraso_nao_fica_limitado_a_doze_faturas(client):
+    cartao = Cartao.objects.create(nome="Itaú", banco="itau")
+    antiga = None
+    for indice in range(13):
+        ano, mes = (2025, 1) if indice == 0 else (2026, 12)
+        fatura = Fatura.objects.create(
+            competencia=f"{ano}-{mes:02d}",
+            banco_detectado="itau",
+            cartao=cartao,
+            data_vencimento=date(ano, mes, 10),
+            valor_total=Decimal("100.00"),
+            status="confirmada",
+        )
+        if indice == 0:
+            antiga = fatura
+
+    resposta = client.get(reverse("dashboard"))
+    assert antiga in resposta.context["em_atraso"]
+
+
+@pytest.mark.django_db
 def test_revisao_exibe_pdf_lado_a_lado_e_download_inline(tmp_path, settings):
     settings.MEDIA_ROOT = tmp_path
     fatura = Fatura.objects.create(
@@ -117,6 +169,7 @@ def test_revisao_exibe_pdf_lado_a_lado_e_download_inline(tmp_path, settings):
     )
     assert resposta.status_code == 200
     assert resposta["Content-Disposition"].startswith("inline")
+    assert resposta["X-Frame-Options"] == "SAMEORIGIN"
 
     resposta = cliente.get(reverse("revisar_fatura", args=[fatura.pk]))
     conteudo = resposta.content.decode()

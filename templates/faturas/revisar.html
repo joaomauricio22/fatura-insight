@@ -29,16 +29,16 @@
 {% elif reconciliado %}
   <div class="alert alert-ok">
     <strong>Conferido.</strong> Os lançamentos batem com o total da fatura
-    ({{ fatura.total_calculado|brl }}).
+    ({{ total_calculado|brl }}).
   </div>
 {% else %}
   <div class="alert alert-erro">
-    {% if fatura.total_dentro_tolerancia %}
+    {% if total_dentro_tolerancia %}
       <strong>O total geral bate, mas há divergências por seção.</strong>
       Corrija os lançamentos antes de confirmar.
     {% else %}
       <strong>Divergência de {{ diferenca|brl }}.</strong>
-      Os lançamentos somam {{ fatura.total_calculado|brl }}, mas a fatura informa
+      Os lançamentos somam {{ total_calculado|brl }}, mas a fatura informa
       {{ fatura.valor_total|brl }}. Corrija os dados abaixo ou remova lançamentos
       incorretos antes de confirmar.
     {% endif %}
@@ -100,7 +100,7 @@
     <div class="card-header">
       <div>
         <h2 class="card-title">Lançamentos ({{ lancamentos|length }})</h2>
-        <p class="card-subtitle">Compras: {{ fatura.soma_lancamentos|brl }} · Pagamentos: {{ fatura.soma_pagamentos|brl }}</p>
+        <p class="card-subtitle">Compras: {{ soma_lancamentos|brl }} · Pagamentos: {{ soma_pagamentos|brl }}</p>
       </div>
     </div>
     <div class="table-wrap">

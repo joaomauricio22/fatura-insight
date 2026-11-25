@@ -38,7 +38,6 @@ def fatura(db):
         valor=Decimal("1000.00"),
         tipo="compra",
     )
-    Rateio.objects.create(lancamento=lancamento, valor=Decimal("1000.00"))
     return fatura
 
 
@@ -332,11 +331,13 @@ def test_barras_interativas_e_degrade_proporcional(client):
             estabelecimento=estabelecimento,
             valor=valor,
         )
-        Rateio.objects.create(
+        Rateio.objects.update_or_create(
             lancamento=lancamento,
-            valor=valor,
-            categoria=categoria,
-            pessoa=pessoa,
+            defaults={
+                "valor": valor,
+                "categoria": categoria,
+                "pessoa": pessoa,
+            },
         )
 
     painel = client.get(reverse("dashboard")).content.decode()
@@ -371,10 +372,9 @@ def test_painel_nao_conta_pagamentos_como_gastos_da_pessoa(client):
             valor=valor,
             tipo=tipo,
         )
-        Rateio.objects.create(
+        Rateio.objects.update_or_create(
             lancamento=lancamento,
-            valor=valor,
-            pessoa=pessoa,
+            defaults={"valor": valor, "pessoa": pessoa},
         )
 
     resposta = client.get(reverse("dashboard"))
@@ -443,10 +443,9 @@ def test_barras_de_fatura_duplicada_nao_tem_link(client):
         estabelecimento="Compra",
         valor=Decimal("10.00"),
     )
-    Rateio.objects.create(
+    Rateio.objects.update_or_create(
         lancamento=lancamento,
-        valor=Decimal("10.00"),
-        categoria=categoria,
+        defaults={"valor": Decimal("10.00"), "categoria": categoria},
     )
 
     conteudo = client.get(reverse("fatura_detalhe", args=[fatura.pk])).content.decode()
@@ -485,6 +484,74 @@ def test_filtro_de_fatura_nos_lancamentos(client):
     conteudo = resposta.content.decode()
     assert "Compra outubro" in conteudo
     assert "Compra novembro" not in conteudo
+
+
+@pytest.mark.django_db
+def test_lancamento_novo_recebe_rateio_automatico():
+    fatura = Fatura.objects.create(competencia="2026-11", banco_detectado="itau")
+    lancamento = Lancamento.objects.create(
+        fatura=fatura,
+        estabelecimento="Compra",
+        valor=Decimal("25.00"),
+    )
+    assert lancamento.rateios.count() == 1
+    assert lancamento.rateios.get().valor == Decimal("25.00")
+
+
+@pytest.mark.django_db
+def test_filtros_categoria_e_pessoa_usam_o_mesmo_rateio(client):
+    categoria_a = Categoria.objects.get(nome="Mercado")
+    categoria_b = Categoria.objects.get(nome="Lazer")
+    joao = Pessoa.objects.create(nome="João", cor="#2563eb")
+    maria = Pessoa.objects.create(nome="Maria", cor="#db2777")
+    fatura = Fatura.objects.create(competencia="2026-11", banco_detectado="itau")
+    lancamento = Lancamento.objects.create(
+        fatura=fatura,
+        estabelecimento="Compra dividida",
+        valor=Decimal("30.00"),
+    )
+    Rateio.objects.update_or_create(
+        lancamento=lancamento,
+        defaults={
+            "valor": Decimal("10.00"),
+            "categoria": categoria_a,
+            "pessoa": joao,
+        },
+    )
+    Rateio.objects.create(
+        lancamento=lancamento,
+        valor=Decimal("20.00"),
+        categoria=categoria_b,
+        pessoa=maria,
+    )
+
+    resposta = client.get(
+        reverse("lancamentos"),
+        {"categoria": categoria_a.pk, "pessoa": maria.pk},
+    )
+    assert "Compra dividida" not in resposta.content.decode()
+
+    resposta = client.get(
+        reverse("lancamentos"),
+        {"categoria": categoria_a.pk, "pessoa": joao.pk},
+    )
+    assert "Compra dividida" in resposta.content.decode()
+
+
+@pytest.mark.django_db
+def test_filtro_de_tipo_invalido_mostra_erro(client):
+    resposta = client.get(reverse("lancamentos"), {"tipo": "inexistente"})
+    assert "Filtro inválido" in resposta.content.decode()
+
+
+@pytest.mark.django_db
+def test_remover_lancamento_com_id_invalido_nao_quebra(client):
+    fatura = Fatura.objects.create(competencia="2026-11", banco_detectado="itau")
+    resposta = client.post(
+        reverse("revisar_fatura", args=[fatura.pk]),
+        {"acao": "excluir_lancamento", "lancamento": "abc"},
+    )
+    assert resposta.status_code == 302
 
 
 @pytest.mark.django_db
@@ -652,7 +719,7 @@ def test_fatura_duplicada_nao_aceita_pagamento_nem_categorizacao(client):
         estabelecimento="Compra",
         valor=Decimal("100.00"),
     )
-    rateio = Rateio.objects.create(lancamento=lancamento, valor=Decimal("100.00"))
+    rateio = lancamento.rateios.get()
     categoria = Categoria.objects.get(nome="Mercado")
 
     resposta = client.post(

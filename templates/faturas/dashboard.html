@@ -6,7 +6,7 @@
 {% block content %}
 <div class="page-head">
   <div>
-    <h1 class="page-title">{% if primeiro_nome %}Olá, {{ primeiro_nome }}{% else %}Seu panorama financeiro{% endif %}</h1>
+    <h1 class="page-title">Seu panorama financeiro</h1>
     <p class="page-subtitle">Entenda para onde seu dinheiro foi e encontre oportunidades de controle.</p>
   </div>
   <div class="actions">
@@ -57,6 +57,10 @@
     <div class="alert alert-info">
       <strong>Quase lá.</strong> Confirme sua primeira fatura para começar a análise de gastos.
     </div>
+  {% elif sem_competencia %}
+    <div class="alert alert-warn">
+      <strong>Fatura confirmada sem competência.</strong> Edite os dados da fatura para incluí-la no painel mensal.
+    </div>
   {% endif %}
 
   <div class="grid grid-4 mb-16">
@@ -68,9 +72,9 @@
     <div class="card stat-card">
       <div class="stat-label">Comparação mensal</div>
       <div class="stat-value {% if variacao > 0 %}neg{% elif variacao < 0 %}pos{% endif %}">
-        {% if variacao is None %}—{% elif variacao > 0 %}+{{ variacao_abs|floatformat:1 }}%{% elif variacao < 0 %}−{{ variacao_abs|floatformat:1 }}%{% else %}0%{% endif %}
+        {% if sem_comparacao %}Sem base{% elif variacao is None %}—{% elif variacao > 0 %}+{{ variacao_abs|floatformat:1 }}%{% elif variacao < 0 %}−{{ variacao_abs|floatformat:1 }}%{% else %}0%{% endif %}
       </div>
-      <div class="stat-hint">vs. {{ mes_anterior|slice:":4" }}-{{ mes_anterior|slice:"5:" }}</div>
+      <div class="stat-hint">{% if sem_comparacao %}Mês anterior sem gastos positivos{% else %}vs. {{ mes_anterior|slice:":4" }}-{{ mes_anterior|slice:"5:" }}{% endif %}</div>
     </div>
     <div class="card stat-card">
       <div class="stat-label">Maior categoria</div>
