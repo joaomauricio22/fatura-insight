@@ -342,8 +342,8 @@ def test_barras_interativas_e_degrade_proporcional(client):
     painel = client.get(reverse("dashboard")).content.decode()
     assert "linear-gradient" in painel
     assert "data-tooltip" in painel
-    assert f"/lancamentos/?status=confirmada&amp;somente_gastos=1&amp;categoria={mercado.pk}" in painel
-    assert f"/lancamentos/?status=confirmada&amp;somente_gastos=1&amp;pessoa={joao.pk}" in painel
+    assert f"/lancamentos/?status=confirmada&amp;somente_gastos=1&amp;competencia=2026-11&amp;categoria={mercado.pk}" in painel
+    assert f"/lancamentos/?status=confirmada&amp;somente_gastos=1&amp;competencia=2026-11&amp;pessoa={joao.pk}" in painel
     assert "width: 33.3%" in painel
     assert "width: 66.7%" in painel
     assert "width: 100.0%" in painel

@@ -45,118 +45,110 @@
   </div>
 {% endif %}
 
-{% if fatura.avisos %}
-  <div class="card mb-16">
-    <h2 class="card-title">Avisos da leitura do PDF</h2>
-    <ul class="small muted" style="padding-left: 18px; line-height: 1.7; margin-bottom: 0;">
-      {% for aviso in fatura.avisos %}
-        <li>{{ aviso }}</li>
-      {% endfor %}
-    </ul>
-  </div>
-{% endif %}
+<div class="{% if pdf_url %}review-layout{% else %}stack{% endif %}">
+  {% if pdf_url %}
+    <aside class="pdf-panel card">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">Fatura original</h2>
+          <p class="card-subtitle">Compare os valores com os lançamentos ao lado.</p>
+        </div>
+      </div>
+      <object data="{{ pdf_url }}" type="application/pdf" aria-label="Prévia do PDF da fatura">
+        <div class="empty small">
+          Seu navegador não exibiu o PDF.
+          <a href="{{ pdf_url }}">Abrir PDF</a>.
+        </div>
+      </object>
+    </aside>
+  {% endif %}
+  <div class="review-main stack">
 
-{% if avisos_secoes %}
-  <div class="alert alert-warn mb-16">
-    <strong>Divergências por seção:</strong>
-    <ul style="margin: 6px 0 0; padding-left: 18px;">
-      {% for aviso in avisos_secoes %}<li>{{ aviso }}</li>{% endfor %}
-    </ul>
-  </div>
-{% endif %}
+  {% if fatura.avisos %}
+    <div class="card mb-16">
+      <h2 class="card-title">Avisos da leitura do PDF</h2>
+      <ul class="small muted" style="padding-left: 18px; line-height: 1.7; margin-bottom: 0;">
+        {% for aviso in fatura.avisos %}<li>{{ aviso }}</li>{% endfor %}
+      </ul>
+    </div>
+  {% endif %}
 
-<div class="card mb-16">
-  <div class="card-header">
-    <div>
-      <h2 class="card-title">Dados da fatura</h2>
+  {% if avisos_secoes %}
+    <div class="alert alert-warn mb-16">
+      <strong>Divergências por seção:</strong>
+      <ul style="margin: 6px 0 0; padding-left: 18px;">
+        {% for aviso in avisos_secoes %}<li>{{ aviso }}</li>{% endfor %}
+      </ul>
+    </div>
+  {% endif %}
+
+  <details class="card mb-16" open>
+    <summary>Dados da fatura</summary>
+    <div class="card-header mt-12">
       <p class="card-subtitle">Ajuste o que a leitura automática não capturou corretamente.</p>
+      <span class="badge badge-gray">Confiança: {{ fatura.confianca|confianca_pct }}%</span>
     </div>
-    <span class="badge badge-gray">Confiança da leitura: {{ fatura.confianca|confianca_pct }}%</span>
-  </div>
-
-  <form method="post">
-    {% csrf_token %}
-    <input type="hidden" name="acao" value="salvar">
-    <div class="form-grid">
-      {% include "faturas/_form.html" %}
-    </div>
-    <div class="form-actions">
-      <button class="btn btn-primary" type="submit">Salvar dados</button>
-    </div>
-  </form>
-</div>
-
-<div class="card mb-16">
-  <div class="card-header">
-    <div>
-      <h2 class="card-title">Lançamentos ({{ lancamentos|length }})</h2>
-      <p class="card-subtitle">
-        Compras: {{ fatura.soma_lancamentos|brl }} ·
-        Pagamentos: {{ fatura.soma_pagamentos|brl }}
-      </p>
-    </div>
-  </div>
-
-  <div class="table-wrap">
-    <table>
-      <thead>
-        <tr>
-          <th>Data</th>
-          <th>Descrição</th>
-          <th>Parcela</th>
-          <th class="right">Valor</th>
-          <th>Tipo</th>
-          <th class="right">Ação</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for lancamento in lancamentos %}
-          <tr>
-            <td class="nowrap">{{ lancamento.data|date:"d/m/Y"|default:"—" }}</td>
-            <td>
-              <div>{{ lancamento.estabelecimento|default:lancamento.descricao_original }}</div>
-              {% if lancamento.descricao_original and lancamento.descricao_original != lancamento.estabelecimento %}
-                <div class="tiny muted">{{ lancamento.descricao_original }}</div>
-              {% endif %}
-              {% if lancamento.final_cartao %}
-                <div class="tiny muted">Cartão •••• {{ lancamento.final_cartao }}</div>
-              {% endif %}
-            </td>
-            <td class="nowrap">{{ lancamento.parcela_label|default:"—" }}</td>
-            <td class="right money {% if lancamento.valor < 0 %}neg{% endif %}">
-              {{ lancamento.valor|brl }}
-            </td>
-            <td><span class="badge {{ lancamento.tipo|tipo_classe }}">{{ lancamento.tipo|tipo_label }}</span></td>
-            <td class="right">
-              <form method="post" onsubmit="return confirm('Remover este lançamento da fatura?');">
-                {% csrf_token %}
-                <input type="hidden" name="acao" value="excluir_lancamento">
-                <input type="hidden" name="lancamento" value="{{ lancamento.pk }}">
-                <button class="btn btn-danger btn-sm" type="submit">Remover</button>
-              </form>
-            </td>
-          </tr>
-        {% empty %}
-          <tr><td colspan="6" class="muted center">Nenhum lançamento reconhecido.</td></tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
-</div>
-
-<div class="card">
-  <div class="flex-between">
-    <div>
-      <h2 class="card-title">Confirmar importação</h2>
-      <p class="card-subtitle">
-        Ao confirmar, a fatura passa a contar nos totais do painel e você poderá categorizar os gastos.
-      </p>
-    </div>
-    <form method="post" onsubmit="return confirm('{% if not reconciliado %}Há divergências na reconciliação. Deseja confirmar mesmo assim?{% else %}Confirmar esta fatura?{% endif %}');">
+    <form method="post">
       {% csrf_token %}
-      <input type="hidden" name="acao" value="confirmar">
-      <button class="btn btn-primary" type="submit">Confirmar fatura</button>
+      <input type="hidden" name="acao" value="salvar">
+      <div class="form-grid">{% include "faturas/_form.html" %}</div>
+      <div class="form-actions"><button class="btn btn-primary" type="submit">Salvar dados</button></div>
     </form>
+  </details>
+
+  <div class="card mb-16">
+    <div class="card-header">
+      <div>
+        <h2 class="card-title">Lançamentos ({{ lancamentos|length }})</h2>
+        <p class="card-subtitle">Compras: {{ fatura.soma_lancamentos|brl }} · Pagamentos: {{ fatura.soma_pagamentos|brl }}</p>
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Data</th><th>Descrição</th><th>Parcela</th><th class="right">Valor</th><th>Tipo</th><th class="right">Ação</th></tr></thead>
+        <tbody>
+          {% for lancamento in lancamentos %}
+            <tr>
+              <td class="nowrap">{{ lancamento.data|date:"d/m/Y"|default:"—" }}</td>
+              <td>
+                <div>{{ lancamento.estabelecimento|default:lancamento.descricao_original }}</div>
+                {% if lancamento.descricao_original and lancamento.descricao_original != lancamento.estabelecimento %}<div class="tiny muted">{{ lancamento.descricao_original }}</div>{% endif %}
+                {% if lancamento.final_cartao %}<div class="tiny muted">Cartão •••• {{ lancamento.final_cartao }}</div>{% endif %}
+              </td>
+              <td class="nowrap">{{ lancamento.parcela_label|default:"—" }}</td>
+              <td class="right money {% if lancamento.valor < 0 %}neg{% endif %}">{{ lancamento.valor|brl }}</td>
+              <td><span class="badge {{ lancamento.tipo|tipo_classe }}">{{ lancamento.tipo|tipo_label }}</span></td>
+              <td class="right">
+                <form method="post" onsubmit="return confirm('Remover este lançamento da fatura?');">
+                  {% csrf_token %}
+                  <input type="hidden" name="acao" value="excluir_lancamento">
+                  <input type="hidden" name="lancamento" value="{{ lancamento.pk }}">
+                  <button class="btn btn-danger btn-sm" type="submit">Remover</button>
+                </form>
+              </td>
+            </tr>
+          {% empty %}
+            <tr><td colspan="6" class="muted center">Nenhum lançamento reconhecido.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="flex-between">
+      <div>
+        <h2 class="card-title">Confirmar importação</h2>
+        <p class="card-subtitle">Ao confirmar, a fatura passa a contar nos totais do painel e você poderá categorizar os gastos.</p>
+      </div>
+      <form method="post" onsubmit="return confirm('{% if not reconciliado %}Há divergências na reconciliação. Deseja confirmar mesmo assim?{% else %}Confirmar esta fatura?{% endif %}');">
+        {% csrf_token %}
+        <input type="hidden" name="acao" value="confirmar">
+        <button class="btn btn-primary" type="submit">Confirmar fatura</button>
+      </form>
+    </div>
+  </div>
+
   </div>
 </div>
 {% endblock %}

@@ -51,6 +51,15 @@
         </select>
       </div>
       <div class="field">
+        <label for="competencia">Competência</label>
+        <select id="competencia" name="competencia">
+          <option value="">Todas</option>
+          {% for mes in competencias_disponiveis %}
+            <option value="{{ mes }}" {% if competencia == mes %}selected{% endif %}>{{ mes|slice:":4" }}-{{ mes|slice:"5:" }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="field">
         <label for="banco">Banco</label>
         <select id="banco" name="banco">
           <option value="">Todos</option>

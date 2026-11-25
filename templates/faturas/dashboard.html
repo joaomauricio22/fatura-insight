@@ -6,150 +6,215 @@
 {% block content %}
 <div class="page-head">
   <div>
-    <h1 class="page-title">Painel</h1>
-    <p class="page-subtitle">Visão geral das suas faturas, gastos e encargos.</p>
+    <h1 class="page-title">{% if primeiro_nome %}Olá, {{ primeiro_nome }}{% else %}Seu panorama financeiro{% endif %}</h1>
+    <p class="page-subtitle">Entenda para onde seu dinheiro foi e encontre oportunidades de controle.</p>
   </div>
   <div class="actions">
+    {% if not sem_faturas %}
+      <form method="get" class="month-switcher">
+        <a class="btn btn-ghost btn-sm" href="?mes={{ mes_anterior }}" aria-label="Mês anterior">‹</a>
+        <select name="mes" aria-label="Mês" onchange="this.form.requestSubmit()">
+          {% if mes_selecionado not in meses_disponiveis %}
+            <option value="{{ mes_selecionado }}" selected>{{ mes_rotulo }}</option>
+          {% endif %}
+          {% for opcao in meses_opcoes %}
+            <option value="{{ opcao.valor }}" {% if opcao.valor == mes_selecionado %}selected{% endif %}>{{ opcao.rotulo }}</option>
+          {% endfor %}
+        </select>
+        <a class="btn btn-ghost btn-sm" href="?mes={{ mes_proximo }}" aria-label="Próximo mês">›</a>
+      </form>
+    {% endif %}
     <a class="btn btn-primary" href="{% url 'importar' %}">Importar fatura</a>
   </div>
 </div>
 
-{% if em_atraso %}
-  <div class="alert alert-erro">
-    <strong>{{ em_atraso|length }} fatura{{ em_atraso|length|pluralize }} em atraso.</strong>
-    Encargos estimados até hoje:
-    <strong>{{ total_encargos|brl }}</strong>.
-    {% for fatura in em_atraso %}
-      <a href="{% url 'fatura_detalhe' fatura.pk %}">{{ fatura.mes_referencia }}</a>{% if not forloop.last %} · {% endif %}
-    {% endfor %}
-  </div>
-{% endif %}
-
-{% if faturas %}
-  <div class="grid grid-3">
-    {% for fatura in faturas %}
-      <a class="card invoice-card" href="{% url 'fatura_detalhe' fatura.pk %}">
-        <div class="invoice-top">
-          <div>
-            <div class="invoice-bank">{{ fatura.get_banco_display }}</div>
-            <div class="invoice-month">{{ fatura.mes_referencia }}</div>
-          </div>
-          {% if fatura.resultado %}
-            <span class="badge {{ fatura.resultado.status|status_classe }}">{{ fatura.resultado.rotulo }}</span>
-          {% else %}
-            <span class="badge badge-gray">Sem dados</span>
-          {% endif %}
-        </div>
-        <div class="invoice-total money">{{ fatura.valor_total|brl }}</div>
-        <div class="invoice-meta">
-          <span>Vence {{ fatura.data_vencimento|date:"d/m/Y"|default:"—" }}</span>
-          {% if fatura.status == "revisao" %}
-            <span class="badge badge-purple">Em revisão</span>
-          {% endif %}
-        </div>
-        {% if fatura.resultado and fatura.resultado.em_atraso %}
-          <div class="small neg">
-            Encargos estimados: {{ fatura.resultado.total_encargos|brl }}
-          </div>
-        {% endif %}
-      </a>
-    {% endfor %}
+{% if sem_faturas %}
+  <div class="card onboarding-hero">
+    <div class="onboarding-copy">
+      <span class="eyebrow">Comece pela sua fatura</span>
+      <h2>Sua fatura, sem surpresas.</h2>
+      <p>Envie o PDF e veja seus gastos organizados por categoria e pessoa. Tudo fica salvo apenas neste computador.</p>
+      <a class="btn btn-primary" href="{% url 'importar' %}">Importar primeira fatura</a>
+    </div>
+    <div class="onboarding-steps">
+      <div><span>1</span><strong>Envie o PDF</strong><small>Nubank ou Itaú</small></div>
+      <div><span>2</span><strong>Confira os gastos</strong><small>Compare com o original</small></div>
+      <div><span>3</span><strong>Entenda o mês</strong><small>Categorize e acompanhe</small></div>
+    </div>
   </div>
 {% else %}
+  {% if em_atraso %}
+    <div class="alert alert-erro">
+      <strong>{{ em_atraso|length }} fatura{{ em_atraso|length|pluralize }} em atraso.</strong>
+      Encargos estimados até hoje: <strong>{{ total_encargos|brl }}</strong>.
+      {% for fatura in em_atraso %}
+        <a href="{% url 'fatura_detalhe' fatura.pk %}">{{ fatura.mes_referencia }}</a>{% if not forloop.last %} · {% endif %}
+      {% endfor %}
+    </div>
+  {% endif %}
+
+  {% if sem_confirmadas %}
+    <div class="alert alert-info">
+      <strong>Quase lá.</strong> Confirme sua primeira fatura para começar a análise de gastos.
+    </div>
+  {% endif %}
+
+  <div class="grid grid-4 mb-16">
+    <div class="card stat-card">
+      <div class="stat-label">Gastos em {{ mes_rotulo }}</div>
+      <div class="stat-value money">{{ total_gastos|brl }}</div>
+      <div class="stat-hint">{{ qtd_lancamentos }} lançamento{{ qtd_lancamentos|pluralize }}</div>
+    </div>
+    <div class="card stat-card">
+      <div class="stat-label">Comparação mensal</div>
+      <div class="stat-value {% if variacao > 0 %}neg{% elif variacao < 0 %}pos{% endif %}">
+        {% if variacao is None %}—{% elif variacao > 0 %}+{{ variacao_abs|floatformat:1 }}%{% elif variacao < 0 %}−{{ variacao_abs|floatformat:1 }}%{% else %}0%{% endif %}
+      </div>
+      <div class="stat-hint">vs. {{ mes_anterior|slice:":4" }}-{{ mes_anterior|slice:"5:" }}</div>
+    </div>
+    <div class="card stat-card">
+      <div class="stat-label">Maior categoria</div>
+      <div class="stat-value stat-value-text">{{ top_categoria.categoria__nome|default:"—" }}</div>
+      <div class="stat-hint">{% if top_categoria %}{{ top_categoria.total|brl }}{% else %}Categorize seus gastos{% endif %}</div>
+    </div>
+    <div class="card stat-card">
+      <div class="stat-label">Sem categoria</div>
+      <div class="stat-value money {% if sem_categoria %}neg{% endif %}">{{ sem_categoria|brl }}</div>
+      <div class="stat-hint">{% if sem_categoria %}Organize para ter mais clareza{% else %}Tudo categorizado{% endif %}</div>
+    </div>
+  </div>
+
+  <div class="grid grid-2 mb-16">
+    <div class="card">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">Gastos por categoria</h2>
+          <p class="card-subtitle">{{ mes_rotulo }} · faturas confirmadas.</p>
+        </div>
+      </div>
+      {% if por_categoria %}
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Categoria</th><th class="right">Total</th></tr></thead>
+            <tbody>
+              {% for item in por_categoria %}
+                <tr>
+                  <td>
+                    <span class="tag"><span class="dot" style="background: {{ item.categoria__cor }}"></span>{{ item.categoria__nome }}</span>
+                    <a class="bar-link" href="{% url 'lancamentos' %}?status=confirmada&amp;somente_gastos=1&amp;competencia={{ mes_selecionado }}&amp;categoria={{ item.categoria_id }}" data-tooltip="{{ item.categoria__nome }} · {{ item.total|brl }} · {{ item.pct|floatformat:1 }}% do maior · {{ item.qtd }} lançamento{{ item.qtd|pluralize }}" aria-label="Ver lançamentos de {{ item.categoria__nome }} em {{ mes_rotulo }}">
+                      <div class="bar" aria-hidden="true"><div class="bar-fill" style="width: {{ item.pct|floatformat:'1u' }}%; background: linear-gradient(90deg, {{ item.cor_inicio }}, {{ item.cor_fim }})"></div></div>
+                    </a>
+                  </td>
+                  <td class="right money">{{ item.total|brl }}</td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      {% else %}
+        <div class="empty small">Nenhum gasto confirmado neste mês.</div>
+      {% endif %}
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">Gastos por pessoa</h2>
+          <p class="card-subtitle">Quem foi responsável pelos gastos.</p>
+        </div>
+      </div>
+      {% if por_pessoa %}
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Pessoa</th><th class="right">Total</th></tr></thead>
+            <tbody>
+              {% for item in por_pessoa %}
+                <tr>
+                  <td>
+                    <span class="tag"><span class="dot" style="background: {{ item.pessoa__cor }}"></span>{{ item.pessoa__nome }}</span>
+                    <a class="bar-link" href="{% url 'lancamentos' %}?status=confirmada&amp;somente_gastos=1&amp;competencia={{ mes_selecionado }}&amp;pessoa={{ item.pessoa_id }}" data-tooltip="{{ item.pessoa__nome }} · {{ item.total|brl }} · {{ item.pct|floatformat:1 }}% do maior · {{ item.qtd }} lançamento{{ item.qtd|pluralize }}" aria-label="Ver lançamentos de {{ item.pessoa__nome }} em {{ mes_rotulo }}">
+                      <div class="bar" aria-hidden="true"><div class="bar-fill" style="width: {{ item.pct|floatformat:'1u' }}%; background: linear-gradient(90deg, {{ item.cor_inicio }}, {{ item.cor_fim }})"></div></div>
+                    </a>
+                  </td>
+                  <td class="right money">{{ item.total|brl }}</td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      {% else %}
+        <div class="empty small">Nenhum gasto atribuído a uma pessoa.</div>
+      {% endif %}
+    </div>
+  </div>
+
+  <div class="grid grid-2 mb-16">
+    <div class="card">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">Evolução dos gastos</h2>
+          <p class="card-subtitle">Últimos 6 meses confirmados.</p>
+        </div>
+      </div>
+      <div class="trend-list">
+        {% for item in tendencia %}
+          <a class="trend-row {% if item.competencia == mes_selecionado %}is-current{% endif %}" href="?mes={{ item.competencia }}">
+            <span class="trend-label">{{ item.rotulo }}</span>
+            <span class="trend-track"><span class="trend-fill" style="width: {{ item.pct|floatformat:'1u' }}%"></span></span>
+            <strong class="money">{{ item.total|brl }}</strong>
+          </a>
+        {% endfor %}
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">Faturas recentes</h2>
+          <p class="card-subtitle">Acompanhe vencimentos e pagamentos.</p>
+        </div>
+        <a class="small" href="{% url 'importar' %}">Gerenciar</a>
+      </div>
+      <div class="invoice-list">
+        {% for fatura in faturas|slice:":6" %}
+          <a class="invoice-list-item" href="{% url 'fatura_detalhe' fatura.pk %}">
+            <span class="dot" style="background: var(--primary)"></span>
+            <span><strong>{{ fatura.get_banco_display }}</strong><small>{{ fatura.mes_referencia }}</small></span>
+            <span class="right"><strong class="money">{{ fatura.valor_total|brl }}</strong><small>Vence {{ fatura.data_vencimento|date:"d/m"|default:"—" }}</small></span>
+          </a>
+        {% empty %}
+          <div class="empty small">Nenhuma fatura importada.</div>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+
   <div class="card">
-    <div class="empty">
-      <h2>Nenhuma fatura importada</h2>
-      <p>Envie o PDF da sua fatura para começar a análise.</p>
-      <a class="btn btn-primary" href="{% url 'importar' %}">Importar fatura</a>
+    <div class="card-header">
+      <div>
+        <h2 class="card-title">Lançamentos recentes</h2>
+        <p class="card-subtitle">{{ mes_rotulo }}</p>
+      </div>
+      <a class="small" href="{% url 'lancamentos' %}?status=confirmada&amp;somente_gastos=1&amp;competencia={{ mes_selecionado }}">Ver todos</a>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Data</th><th>Descrição</th><th>Categoria</th><th>Pessoa</th><th class="right">Valor</th></tr></thead>
+        <tbody>
+          {% for lancamento in transacoes_recentes %}
+            <tr>
+              <td class="nowrap">{{ lancamento.data|date:"d/m"|default:"—" }}</td>
+              <td><a href="{% url 'fatura_detalhe' lancamento.fatura.pk %}">{{ lancamento.estabelecimento|default:lancamento.descricao_original }}</a></td>
+              <td>{% if lancamento.categoria %}<span class="tag"><span class="dot" style="background: {{ lancamento.categoria.cor }}"></span>{{ lancamento.categoria.nome }}</span>{% else %}<span class="muted">Sem categoria</span>{% endif %}</td>
+              <td>{{ lancamento.pessoa.nome|default:"—" }}</td>
+              <td class="right money {% if lancamento.valor < 0 %}neg{% endif %}">{{ lancamento.valor|brl }}</td>
+            </tr>
+          {% empty %}
+            <tr><td colspan="5" class="muted center">Nenhum lançamento neste mês.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
     </div>
   </div>
 {% endif %}
-
-<div class="grid grid-2 mt-16">
-  <div class="card">
-    <div class="card-header">
-      <div>
-        <h2 class="card-title">Gastos por categoria</h2>
-        <p class="card-subtitle">Faturas confirmadas.</p>
-      </div>
-    </div>
-    {% if por_categoria %}
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr><th>Categoria</th><th class="right">Total</th></tr>
-          </thead>
-          <tbody>
-            {% for item in por_categoria %}
-              <tr>
-                <td>
-                  <span class="tag">
-                    <span class="dot" style="background: {{ item.categoria__cor }}"></span>
-                    {{ item.categoria__nome }}
-                  </span>
-                  <a
-                    class="bar-link"
-                    href="{% url 'lancamentos' %}?status=confirmada&amp;somente_gastos=1&amp;categoria={{ item.categoria_id }}"
-                    data-tooltip="{{ item.categoria__nome }} · {{ item.total|brl }} · {{ item.pct|floatformat:1 }}% do maior · {{ item.qtd }} lançamento{{ item.qtd|pluralize }}"
-                    aria-label="Ver lançamentos de {{ item.categoria__nome }}: {{ item.total|brl }}"
-                  >
-                    <div class="bar" aria-hidden="true">
-                      <div class="bar-fill" style="width: {{ item.pct|floatformat:'1u' }}%; background: linear-gradient(90deg, {{ item.cor_inicio }}, {{ item.cor_fim }})"></div>
-                    </div>
-                  </a>
-                </td>
-                <td class="right money">{{ item.total|brl }}</td>
-              </tr>
-            {% endfor %}
-          </tbody>
-        </table>
-      </div>
-    {% else %}
-      <div class="empty small">Sem dados de categoria ainda. Confirme uma fatura e categorize os lançamentos.</div>
-    {% endif %}
-  </div>
-
-  <div class="card">
-    <div class="card-header">
-      <div>
-        <h2 class="card-title">Gastos por pessoa</h2>
-        <p class="card-subtitle">Quem foi responsável por cada gasto.</p>
-      </div>
-    </div>
-    {% if por_pessoa %}
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr><th>Pessoa</th><th class="right">Total</th></tr>
-          </thead>
-          <tbody>
-            {% for item in por_pessoa %}
-              <tr>
-                <td>
-                  <span class="tag">
-                    <span class="dot" style="background: {{ item.pessoa__cor }}"></span>
-                    {{ item.pessoa__nome }}
-                  </span>
-                  <a
-                    class="bar-link"
-                    href="{% url 'lancamentos' %}?status=confirmada&amp;somente_gastos=1&amp;pessoa={{ item.pessoa_id }}"
-                    data-tooltip="{{ item.pessoa__nome }} · {{ item.total|brl }} · {{ item.pct|floatformat:1 }}% do maior · {{ item.qtd }} lançamento{{ item.qtd|pluralize }}"
-                    aria-label="Ver lançamentos de {{ item.pessoa__nome }}: {{ item.total|brl }}"
-                  >
-                    <div class="bar" aria-hidden="true">
-                      <div class="bar-fill" style="width: {{ item.pct|floatformat:'1u' }}%; background: linear-gradient(90deg, {{ item.cor_inicio }}, {{ item.cor_fim }})"></div>
-                    </div>
-                  </a>
-                </td>
-                <td class="right money">{{ item.total|brl }}</td>
-              </tr>
-            {% endfor %}
-          </tbody>
-        </table>
-      </div>
-    {% else %}
-      <div class="empty small">Nenhum lançamento atribuído a uma pessoa ainda.</div>
-    {% endif %}
-  </div>
-</div>
 {% endblock %}

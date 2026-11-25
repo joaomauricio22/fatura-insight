@@ -19,7 +19,7 @@ from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_GET, require_POST
 
-from .domain.valores import cores_barra
+from .domain.valores import MESES_NOME, cores_barra
 from .forms import (
     CORES_PADRAO,
     CartaoForm,
@@ -65,6 +65,24 @@ def _preparar_barras(itens: list[dict], campo_cor: str) -> None:
         item["cor_inicio"], item["cor_fim"] = cores_barra(
             item[campo_cor], item["pct"]
         )
+
+
+def _competencia_valida(valor: str) -> bool:
+    return re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", valor) is not None
+
+
+def _deslocar_competencia(competencia: str, delta: int) -> str:
+    ano, mes = (int(parte) for parte in competencia.split("-"))
+    indice = ano * 12 + (mes - 1) + delta
+    return f"{indice // 12:04d}-{indice % 12 + 1:02d}"
+
+
+def _rotulo_competencia(competencia: str) -> str:
+    try:
+        ano, mes = (int(parte) for parte in competencia.split("-"))
+        return f"{MESES_NOME[mes]}/{ano}"
+    except (ValueError, KeyError):
+        return competencia
 
 
 def _caminho_pdf_pendente(token: str):
@@ -200,9 +218,30 @@ def dashboard(request):
         (f.resultado.total_encargos for f in em_atraso), ZERO
     )
 
+    meses_disponiveis = list(
+        Fatura.objects.filter(status="confirmada")
+        .exclude(competencia="")
+        .values_list("competencia", flat=True)
+        .distinct()
+        .order_by("-competencia")
+    )
+    mes_parametro = request.GET.get("mes", "").strip()
+    if _competencia_valida(mes_parametro):
+        mes_selecionado = mes_parametro
+    elif meses_disponiveis:
+        mes_selecionado = meses_disponiveis[0]
+    elif faturas and faturas[0].competencia:
+        mes_selecionado = faturas[0].competencia
+    else:
+        hoje = timezone.localdate()
+        mes_selecionado = f"{hoje.year:04d}-{hoje.month:02d}"
+
+    mes_anterior = _deslocar_competencia(mes_selecionado, -1)
     rateios = Rateio.objects.filter(
-        lancamento__fatura__status="confirmada"
+        lancamento__fatura__status="confirmada",
+        lancamento__fatura__competencia=mes_selecionado,
     ).exclude(lancamento__tipo="pagamento")
+
     por_categoria = list(
         rateios.filter(categoria__isnull=False)
         .values("categoria_id", "categoria__nome", "categoria__cor")
@@ -215,10 +254,78 @@ def dashboard(request):
         .annotate(total=Sum("valor"), qtd=Count("lancamento_id", distinct=True))
         .order_by("-total")[:10]
     )
-
     _preparar_barras(por_categoria, "categoria__cor")
     _preparar_barras(por_pessoa, "pessoa__cor")
 
+    total_gastos = rateios.aggregate(total=Sum("valor"))["total"] or ZERO
+    total_anterior = (
+        Rateio.objects.filter(
+            lancamento__fatura__status="confirmada",
+            lancamento__fatura__competencia=mes_anterior,
+        )
+        .exclude(lancamento__tipo="pagamento")
+        .aggregate(total=Sum("valor"))["total"]
+        or ZERO
+    )
+    variacao = None
+    if total_anterior:
+        variacao = round(
+            float((total_gastos - total_anterior) / total_anterior * 100), 1
+        )
+    elif total_gastos:
+        variacao = 0.0
+
+    sem_categoria = (
+        rateios.filter(categoria__isnull=True).aggregate(total=Sum("valor"))["total"]
+        or ZERO
+    )
+    qtd_lancamentos = (
+        rateios.aggregate(qtd=Count("lancamento_id", distinct=True))["qtd"] or 0
+    )
+
+    meses_tendencia = [
+        _deslocar_competencia(mes_selecionado, -offset) for offset in range(5, -1, -1)
+    ]
+    totais_tendencia = {
+        item["lancamento__fatura__competencia"]: item["total"]
+        for item in Rateio.objects.filter(
+            lancamento__fatura__status="confirmada",
+            lancamento__fatura__competencia__in=meses_tendencia,
+        )
+        .exclude(lancamento__tipo="pagamento")
+        .values("lancamento__fatura__competencia")
+        .annotate(total=Sum("valor"))
+    }
+    maior_tendencia = max(
+        (abs(total) for total in totais_tendencia.values()), default=ZERO
+    )
+    tendencia = []
+    for competencia in meses_tendencia:
+        total = totais_tendencia.get(competencia, ZERO)
+        tendencia.append(
+            {
+                "competencia": competencia,
+                "rotulo": _rotulo_competencia(competencia),
+                "total": total,
+                "pct": (
+                    round(float(abs(total)) / float(maior_tendencia) * 100, 1)
+                    if maior_tendencia
+                    else 0
+                ),
+            }
+        )
+
+    transacoes_recentes = list(
+        Lancamento.objects.filter(
+            fatura__status="confirmada",
+            fatura__competencia=mes_selecionado,
+        )
+        .exclude(tipo="pagamento")
+        .select_related("fatura")
+        .prefetch_related("rateios__categoria", "rateios__pessoa")
+        .order_by("-data", "-id")[:8]
+    )
+    pessoa = Pessoa.objects.first()
     contexto = {
         "faturas": faturas,
         "em_atraso": em_atraso,
@@ -227,6 +334,27 @@ def dashboard(request):
         "por_pessoa": por_pessoa,
         "hoje": timezone.localdate(),
         "total_faturas": Fatura.objects.exclude(status="duplicada").count(),
+        "sem_faturas": not faturas,
+        "sem_confirmadas": not meses_disponiveis,
+        "mes_selecionado": mes_selecionado,
+        "mes_rotulo": _rotulo_competencia(mes_selecionado),
+        "mes_anterior": mes_anterior,
+        "mes_proximo": _deslocar_competencia(mes_selecionado, 1),
+        "meses_disponiveis": meses_disponiveis,
+        "meses_opcoes": [
+            {"valor": mes, "rotulo": _rotulo_competencia(mes)}
+            for mes in meses_disponiveis
+        ],
+        "total_gastos": total_gastos,
+        "total_anterior": total_anterior,
+        "variacao": variacao,
+        "variacao_abs": abs(variacao) if variacao is not None else None,
+        "sem_categoria": sem_categoria,
+        "qtd_lancamentos": qtd_lancamentos,
+        "top_categoria": por_categoria[0] if por_categoria else None,
+        "tendencia": tendencia,
+        "transacoes_recentes": transacoes_recentes,
+        "primeiro_nome": pessoa.nome.split()[0] if pessoa else "",
     }
     return render(request, "faturas/dashboard.html", contexto)
 
@@ -472,6 +600,12 @@ def revisar_fatura(request, pk: int):
         "reconciliado": fatura.reconciliado,
         "diferenca": fatura.diferenca_reconciliacao,
         "avisos_secoes": fatura.avisos_reconciliacao_secoes(),
+        "pdf_url": (
+            reverse("baixar_fatura", args=[fatura.pk, fatura.token_arquivo])
+            + "?inline=1"
+            if fatura.arquivo
+            else None
+        ),
     }
     return render(request, "faturas/revisar.html", contexto)
 
@@ -488,9 +622,10 @@ def baixar_fatura(request, pk: int, token: str):
         raise Http404("Arquivo não encontrado.")
 
     nome = f"{fatura.banco_detectado or 'fatura'}-{fatura.competencia or 'sem-competencia'}.pdf"
+    inline = request.GET.get("inline") == "1"
     return FileResponse(
         caminho.open("rb"),
-        as_attachment=True,
+        as_attachment=not inline,
         filename=nome,
         content_type="application/pdf",
     )
@@ -696,6 +831,7 @@ def lancamentos(request):
     categoria_id = request.GET.get("categoria", "").strip()
     pessoa_id = request.GET.get("pessoa", "").strip()
     fatura_id = request.GET.get("fatura", "").strip()
+    competencia = request.GET.get("competencia", "").strip()
     banco = request.GET.get("banco", "").strip()
     cartao_id = request.GET.get("cartao", "").strip()
     status = request.GET.get("status", "").strip()
@@ -721,6 +857,8 @@ def lancamentos(request):
         filtro_invalido = True
     if somente_gastos not in ("", "0", "1"):
         filtro_invalido = True
+    if competencia and not _competencia_valida(competencia):
+        filtro_invalido = True
 
     if filtro_invalido:
         consulta = consulta.none()
@@ -736,6 +874,8 @@ def lancamentos(request):
         consulta = consulta.filter(rateios__pessoa_id=pessoa_numero)
     if fatura_numero is not None:
         consulta = consulta.filter(fatura_id=fatura_numero)
+    if _competencia_valida(competencia):
+        consulta = consulta.filter(fatura__competencia=competencia)
     if status in ("revisao", "confirmada"):
         consulta = consulta.filter(fatura__status=status)
     if somente_gastos == "1":
@@ -771,12 +911,22 @@ def lancamentos(request):
         if selecionada is not None:
             faturas_disponiveis.append(selecionada)
 
+    competencias_disponiveis = list(
+        Fatura.objects.exclude(status="duplicada")
+        .exclude(competencia="")
+        .values_list("competencia", flat=True)
+        .distinct()
+        .order_by("-competencia")
+    )
+
     contexto = {
         "pagina": pagina,
         "busca": busca,
         "categoria_id": categoria_id,
         "pessoa_id": pessoa_id,
         "fatura_id": fatura_id,
+        "competencia": competencia,
+        "competencias_disponiveis": competencias_disponiveis,
         "banco": banco,
         "bancos": Cartao.BANCOS,
         "cartao_id": cartao_id,
