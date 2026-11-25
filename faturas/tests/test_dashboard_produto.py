@@ -170,6 +170,18 @@ def test_alerta_de_atraso_nao_fica_limitado_a_doze_faturas(client):
 
 
 @pytest.mark.django_db
+def test_dashboard_ignora_competencia_invalida_existente(client):
+    Fatura.objects.create(
+        competencia="invalida",
+        banco_detectado="itau",
+        status="confirmada",
+    )
+    resposta = client.get(reverse("dashboard"))
+    assert resposta.status_code == 200
+    assert "invalida" not in resposta.context["meses_disponiveis"]
+
+
+@pytest.mark.django_db
 def test_revisao_exibe_pdf_lado_a_lado_e_download_inline(tmp_path, settings):
     settings.MEDIA_ROOT = tmp_path
     fatura = Fatura.objects.create(

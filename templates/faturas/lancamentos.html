@@ -143,20 +143,37 @@
               {% endif %}
             </td>
             <td><span class="badge {{ lancamento.tipo|tipo_classe }}">{{ lancamento.tipo|tipo_label }}</span></td>
-            <td class="right money {% if lancamento.valor < 0 %}neg{% endif %}">{{ lancamento.valor|brl }}</td>
-            <td>
-              {% if lancamento.categoria %}
-                <span class="tag"><span class="dot" style="background: {{ lancamento.categoria.cor }}"></span>{{ lancamento.categoria.nome }}</span>
-              {% else %}
-                <span class="muted">—</span>
+            <td class="right money {% if lancamento.valor_exibicao < 0 %}neg{% endif %}">
+              {{ lancamento.valor_exibicao|brl }}
+              {% if lancamento.valor_parcial %}
+                <div class="tiny muted">parcela de {{ lancamento.valor|brl }}</div>
               {% endif %}
             </td>
             <td>
-              {% if lancamento.pessoa %}
-                <span class="tag"><span class="dot" style="background: {{ lancamento.pessoa.cor }}"></span>{{ lancamento.pessoa.nome }}</span>
-              {% else %}
+              {% for rateio in lancamento.rateios_exibicao %}
+                {% if rateio.categoria %}
+                  <div class="tag">
+                    <span class="dot" style="background: {{ rateio.categoria.cor }}"></span>
+                    {{ rateio.categoria.nome }}
+                    <span class="tiny muted">{{ rateio.valor|brl }}</span>
+                  </div>
+                {% endif %}
+              {% empty %}
                 <span class="muted">—</span>
-              {% endif %}
+              {% endfor %}
+            </td>
+            <td>
+              {% for rateio in lancamento.rateios_exibicao %}
+                {% if rateio.pessoa %}
+                  <div class="tag">
+                    <span class="dot" style="background: {{ rateio.pessoa.cor }}"></span>
+                    {{ rateio.pessoa.nome }}
+                    <span class="tiny muted">{{ rateio.valor|brl }}</span>
+                  </div>
+                {% endif %}
+              {% empty %}
+                <span class="muted">—</span>
+              {% endfor %}
             </td>
           </tr>
         {% empty %}

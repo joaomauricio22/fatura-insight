@@ -499,6 +499,15 @@ def test_lancamento_novo_recebe_rateio_automatico():
 
 
 @pytest.mark.django_db
+def test_competencia_invalida_e_rejeitada_pelo_modelo():
+    from django.core.exceptions import ValidationError
+
+    fatura = Fatura.objects.create(competencia="invalida", banco_detectado="itau")
+    with pytest.raises(ValidationError):
+        fatura.full_clean()
+
+
+@pytest.mark.django_db
 def test_rateio_principal_acompanha_valor_e_e_recriado_se_removido():
     fatura = Fatura.objects.create(competencia="2026-11", banco_detectado="itau")
     lancamento = Lancamento.objects.create(
@@ -557,6 +566,19 @@ def test_filtros_categoria_e_pessoa_usam_o_mesmo_rateio(client):
         {"categoria": categoria_a.pk, "pessoa": joao.pk},
     )
     assert "Compra dividida" in resposta.content.decode()
+    item = resposta.context["pagina"][0]
+    assert item.valor_exibicao == Decimal("10.00")
+    assert item.valor_parcial is True
+    assert [rateio.categoria for rateio in item.rateios_exibicao] == [categoria_a]
+
+    resposta = client.get(
+        reverse("lancamentos"),
+        {"categoria": categoria_b.pk, "pessoa": maria.pk},
+    )
+    item = resposta.context["pagina"][0]
+    assert item.valor_exibicao == Decimal("20.00")
+    assert item.valor_parcial is True
+    assert [rateio.pessoa for rateio in item.rateios_exibicao] == [maria]
 
 
 @pytest.mark.django_db

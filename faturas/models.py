@@ -5,6 +5,7 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 from uuid import uuid4
 
+from django.core.validators import RegexValidator
 from django.db import models
 from django.db.models import Q, Sum
 from django.utils import timezone
@@ -124,7 +125,16 @@ class Fatura(models.Model):
         related_name="faturas",
     )
     competencia = models.CharField(
-        "competência", max_length=7, blank=True, help_text="Formato AAAA-MM"
+        "competência",
+        max_length=7,
+        blank=True,
+        help_text="Formato AAAA-MM",
+        validators=[
+            RegexValidator(
+                regex=r"^$|^\d{4}-(0[1-9]|1[0-2])$",
+                message="Informe a competência no formato AAAA-MM.",
+            )
+        ],
     )
     arquivo = models.FileField(upload_to="faturas/%Y/%m/", blank=True)
     hash_sha256 = models.CharField(max_length=64, blank=True, db_index=True)

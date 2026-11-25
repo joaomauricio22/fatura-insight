@@ -241,19 +241,24 @@ def dashboard(request):
         (f.resultado.total_encargos for f in em_atraso), ZERO
     )
 
-    meses_disponiveis = list(
-        Fatura.objects.filter(status="confirmada")
+    meses_disponiveis = [
+        mes
+        for mes in Fatura.objects.filter(status="confirmada")
         .exclude(competencia="")
         .values_list("competencia", flat=True)
         .distinct()
         .order_by("-competencia")
-    )
+        if _competencia_valida(mes)
+    ]
     mes_parametro = request.GET.get("mes", "").strip()
     if _competencia_valida(mes_parametro):
         mes_selecionado = mes_parametro
     elif meses_disponiveis:
         mes_selecionado = meses_disponiveis[0]
-    elif faturas and faturas[0].competencia:
+    elif (
+        faturas
+        and _competencia_valida(faturas[0].competencia or "")
+    ):
         mes_selecionado = faturas[0].competencia
     else:
         hoje = timezone.localdate()
@@ -966,6 +971,34 @@ def lancamentos(request):
     paginador = Paginator(consulta, 50)
     pagina = paginador.get_page(request.GET.get("page"))
 
+    for lancamento in pagina:
+        rateios = list(lancamento.rateios.all())
+        if filtros_rateio:
+            exibidos = [
+                rateio
+                for rateio in rateios
+                if (
+                    categoria_numero is None
+                    or rateio.categoria_id == categoria_numero
+                )
+                and (
+                    pessoa_numero is None
+                    or rateio.pessoa_id == pessoa_numero
+                )
+            ]
+            valor_exibido = sum(
+                (rateio.valor for rateio in exibidos), ZERO
+            )
+            lancamento.valor_parcial = bool(
+                exibidos and valor_exibido != lancamento.valor
+            )
+        else:
+            exibidos = rateios
+            valor_exibido = lancamento.valor
+            lancamento.valor_parcial = False
+        lancamento.rateios_exibicao = exibidos
+        lancamento.valor_exibicao = valor_exibido
+
     faturas_disponiveis = list(
         Fatura.objects.exclude(status="duplicada")
         .select_related("cartao")
@@ -980,13 +1013,15 @@ def lancamentos(request):
         if selecionada is not None:
             faturas_disponiveis.append(selecionada)
 
-    competencias_disponiveis = list(
-        Fatura.objects.exclude(status="duplicada")
+    competencias_disponiveis = [
+        mes
+        for mes in Fatura.objects.exclude(status="duplicada")
         .exclude(competencia="")
         .values_list("competencia", flat=True)
         .distinct()
         .order_by("-competencia")
-    )
+        if _competencia_valida(mes)
+    ]
 
     contexto = {
         "pagina": pagina,
