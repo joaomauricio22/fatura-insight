@@ -782,6 +782,16 @@ details summary {
   width: auto;
 }
 
+.rateio-editor {
+  padding: 8px 0;
+  border-bottom: 1px dashed var(--border);
+}
+
+.rateio-editor:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+
 .check-label {
   display: inline-flex;
   align-items: center;

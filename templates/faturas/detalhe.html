@@ -391,8 +391,7 @@
           <th>Parcela</th>
           <th class="right">Valor</th>
           <th>Tipo</th>
-          <th>Categoria</th>
-          <th>Pessoa</th>
+          <th>Categoria / pessoa</th>
         </tr>
       </thead>
       <tbody>
@@ -412,38 +411,41 @@
               {% if lancamento.tipo == "pagamento" %}
                 <span class="muted">—</span>
               {% else %}
-                <form method="post" action="{% url 'categorizar_lancamento' lancamento.pk %}" class="inline-form auto-submit">
-                  {% csrf_token %}
-                  <input type="hidden" name="next" value="{{ request.path }}">
-                  <select name="categoria" aria-label="Categoria">
-                    <option value="">Sem categoria</option>
-                    {% for categoria in categorias %}
-                      <option value="{{ categoria.pk }}" {% if lancamento.categoria and lancamento.categoria.pk == categoria.pk %}selected{% endif %}>{{ categoria.nome }}</option>
-                    {% endfor %}
-                  </select>
-                  <select name="pessoa" aria-label="Pessoa">
-                    <option value="">Sem pessoa</option>
-                    {% for pessoa in pessoas %}
-                      <option value="{{ pessoa.pk }}" {% if lancamento.pessoa and lancamento.pessoa.pk == pessoa.pk %}selected{% endif %}>{{ pessoa.nome }}</option>
-                    {% endfor %}
-                  </select>
-                  <label class="check-label" title="Criar regra para este estabelecimento">
-                    <input type="checkbox" name="criar_regra" value="1"> regra
-                  </label>
-                  <button class="btn btn-ghost btn-sm" type="submit">Salvar</button>
-                </form>
-              {% endif %}
-            </td>
-            <td>
-              {% if lancamento.tipo == "pagamento" %}
-                <span class="muted">—</span>
-              {% else %}
-                {{ lancamento.pessoa.nome|default:"—" }}
+                {% if lancamento.rateios.all|length > 1 %}
+                  <div class="tiny muted mb-8">Lançamento dividido em {{ lancamento.rateios.all|length }} parcelas.</div>
+                {% endif %}
+                {% for rateio in lancamento.rateios.all %}
+                  <div class="rateio-editor">
+                    <div class="tiny muted">Parcela {{ rateio.valor|brl }}</div>
+                    <form method="post" action="{% url 'categorizar_rateio' rateio.pk %}" class="inline-form auto-submit">
+                      {% csrf_token %}
+                      <input type="hidden" name="next" value="{{ request.path }}">
+                      <select name="categoria" aria-label="Categoria da parcela">
+                        <option value="">Sem categoria</option>
+                        {% for categoria in categorias %}
+                          <option value="{{ categoria.pk }}" {% if rateio.categoria and rateio.categoria.pk == categoria.pk %}selected{% endif %}>{{ categoria.nome }}</option>
+                        {% endfor %}
+                      </select>
+                      <select name="pessoa" aria-label="Pessoa da parcela">
+                        <option value="">Sem pessoa</option>
+                        {% for pessoa in pessoas %}
+                          <option value="{{ pessoa.pk }}" {% if rateio.pessoa and rateio.pessoa.pk == pessoa.pk %}selected{% endif %}>{{ pessoa.nome }}</option>
+                        {% endfor %}
+                      </select>
+                      <label class="check-label" title="Criar regra para este estabelecimento">
+                        <input type="checkbox" name="criar_regra" value="1"> regra
+                      </label>
+                      <button class="btn btn-ghost btn-sm" type="submit">Salvar</button>
+                    </form>
+                  </div>
+                {% empty %}
+                  <span class="muted">Sem rateio</span>
+                {% endfor %}
               {% endif %}
             </td>
           </tr>
         {% empty %}
-          <tr><td colspan="7" class="muted center">Nenhum lançamento.</td></tr>
+          <tr><td colspan="6" class="muted center">Nenhum lançamento.</td></tr>
         {% endfor %}
       </tbody>
     </table>

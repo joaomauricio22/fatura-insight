@@ -774,38 +774,35 @@ def fatura_detalhe(request, pk: int):
     return render(request, "faturas/detalhe.html", contexto)
 
 
-@require_POST
-def categorizar_lancamento(request, pk: int):
-    lancamento = get_object_or_404(
-        Lancamento.objects.select_related("fatura"), pk=pk
-    )
+def _aplicar_categorizacao(request, lancamento: Lancamento, rateio: Rateio | None, mensagem: str):
     if lancamento.fatura.status == "duplicada":
         messages.error(request, "Não é possível categorizar lançamentos de fatura duplicada.")
         return redirect("fatura_detalhe", pk=lancamento.fatura_id)
-    categoria_id = request.POST.get("categoria") or None
-    pessoa_id = request.POST.get("pessoa") or None
 
-    if categoria_id and not Categoria.objects.filter(pk=categoria_id).exists():
-        categoria_id = None
-    if pessoa_id and not Pessoa.objects.filter(pk=pessoa_id).exists():
-        pessoa_id = None
+    try:
+        categoria_numero = _converter_id_filtro(
+            request.POST.get("categoria", "")
+        )
+        pessoa_numero = _converter_id_filtro(request.POST.get("pessoa", ""))
+    except ValueError:
+        messages.error(request, "Categoria ou pessoa inválida.")
+        return redirect("fatura_detalhe", pk=lancamento.fatura_id)
 
     with transaction.atomic():
         if not _reservar_fatura_para_edicao(lancamento.fatura_id):
             return _negar_alteracao_duplicada(request, lancamento.fatura_id)
-        rateio = lancamento.rateios.first()
         if rateio is None:
             rateio = Rateio.objects.create(
                 lancamento=lancamento, valor=lancamento.valor
             )
-        rateio.categoria_id = categoria_id
-        rateio.pessoa_id = pessoa_id
+        rateio.categoria_id = categoria_numero
+        rateio.pessoa_id = pessoa_numero
         rateio.save(update_fields=["categoria", "pessoa"])
 
         if (
             request.POST.get("criar_regra")
             and lancamento.estabelecimento
-            and (categoria_id or pessoa_id)
+            and (categoria_numero or pessoa_numero)
         ):
             regra = Regra.objects.filter(
                 tipo="contem", padrao__iexact=lancamento.estabelecimento
@@ -817,8 +814,8 @@ def categorizar_lancamento(request, pk: int):
                     nome=f"Auto: {lancamento.estabelecimento}",
                     prioridade=10,
                 )
-            regra.categoria_id = categoria_id
-            regra.pessoa_id = pessoa_id
+            regra.categoria_id = categoria_numero
+            regra.pessoa_id = pessoa_numero
             regra.ativo = True
             regra.save()
             criou_regra = True
@@ -828,13 +825,39 @@ def categorizar_lancamento(request, pk: int):
     if criou_regra:
         messages.success(
             request,
-            f"Lançamento atualizado e regra salva para “{lancamento.estabelecimento}”.",
+            f"{mensagem} Regra salva para “{lancamento.estabelecimento}”.",
         )
     else:
-        messages.success(request, "Lançamento atualizado.")
+        messages.success(request, mensagem)
 
     padrao = reverse("fatura_detalhe", args=[lancamento.fatura_id])
     return _redirecionar_seguro(request, request.POST.get("next"), padrao)
+
+
+@require_POST
+def categorizar_lancamento(request, pk: int):
+    lancamento = get_object_or_404(
+        Lancamento.objects.select_related("fatura"), pk=pk
+    )
+    return _aplicar_categorizacao(
+        request,
+        lancamento,
+        lancamento.rateios.first(),
+        "Lançamento atualizado.",
+    )
+
+
+@require_POST
+def categorizar_rateio(request, pk: int):
+    rateio = get_object_or_404(
+        Rateio.objects.select_related("lancamento__fatura"), pk=pk
+    )
+    return _aplicar_categorizacao(
+        request,
+        rateio.lancamento,
+        rateio,
+        "Parcela atualizada.",
+    )
 
 
 @require_POST

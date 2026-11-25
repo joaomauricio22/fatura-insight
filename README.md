@@ -58,6 +58,8 @@ Abra <http://127.0.0.1:8000>.
   categoria, evolução de 6 meses e lançamentos recentes.
 - Todo lançamento recebe um rateio inicial automaticamente, mantendo os totais
   consistentes mesmo antes da categorização.
+- Lançamentos divididos exibem controles individuais para cada parcela na tela da
+  fatura.
 
 ### PDFs protegidos por senha
 

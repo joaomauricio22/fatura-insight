@@ -41,6 +41,11 @@ urlpatterns = [
         views.categorizar_lancamento,
         name="categorizar_lancamento",
     ),
+    path(
+        "rateios/<int:pk>/categorizar/",
+        views.categorizar_rateio,
+        name="categorizar_rateio",
+    ),
     path("cartoes/", views.cartoes, name="cartoes"),
     path("categorias/", views.categorias, name="categorias"),
     path(

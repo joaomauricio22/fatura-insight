@@ -104,6 +104,56 @@ def test_categorizar_lancamento(client, fatura):
 
 
 @pytest.mark.django_db
+def test_categorizar_rateio_individual_nao_altera_outras_parcelas(client):
+    categoria_a = Categoria.objects.get(nome="Mercado")
+    categoria_b = Categoria.objects.get(nome="Transporte")
+    joao = Pessoa.objects.create(nome="João", cor="#2563eb")
+    maria = Pessoa.objects.create(nome="Maria", cor="#db2777")
+    fatura = Fatura.objects.create(
+        competencia="2026-11",
+        banco_detectado="itau",
+        status="confirmada",
+    )
+    lancamento = Lancamento.objects.create(
+        fatura=fatura,
+        estabelecimento="Compra dividida",
+        valor=Decimal("30.00"),
+    )
+    primeiro = Rateio.objects.update_or_create(
+        lancamento=lancamento,
+        defaults={
+            "valor": Decimal("10.00"),
+            "categoria": categoria_a,
+            "pessoa": joao,
+        },
+    )[0]
+    segundo = Rateio.objects.create(
+        lancamento=lancamento,
+        valor=Decimal("20.00"),
+        categoria=categoria_a,
+        pessoa=maria,
+    )
+
+    resposta = client.post(
+        reverse("categorizar_rateio", args=[segundo.pk]),
+        {"categoria": categoria_b.pk, "pessoa": joao.pk},
+    )
+    assert resposta.status_code == 302
+
+    primeiro.refresh_from_db()
+    segundo.refresh_from_db()
+    assert primeiro.categoria == categoria_a
+    assert primeiro.pessoa == joao
+    assert segundo.categoria == categoria_b
+    assert segundo.pessoa == joao
+
+    conteudo = client.get(reverse("fatura_detalhe", args=[fatura.pk])).content.decode()
+    assert reverse("categorizar_rateio", args=[primeiro.pk]) in conteudo
+    assert reverse("categorizar_rateio", args=[segundo.pk]) in conteudo
+    assert "Lançamento dividido em 2 parcelas" in conteudo
+
+
+@pytest.mark.django_db
 def test_categorizar_criando_regra(client, fatura):
     categoria = Categoria.objects.get(nome="Mercado")
     lancamento = fatura.lancamentos.first()
