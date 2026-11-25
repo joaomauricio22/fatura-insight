@@ -215,27 +215,33 @@
                 {% endif %}
               </td>
               <td>
-                {% if not lancamento.tem_categoria %}<span class="muted">Sem categoria</span>{% endif %}
                 {% for rateio in lancamento.rateios.all %}
-                  {% if rateio.categoria %}
-                    <div class="tag">
+                  <div class="tag">
+                    {% if rateio.categoria %}
                       <span class="dot" style="background: {{ rateio.categoria.cor }}"></span>
                       {{ rateio.categoria.nome }}
-                      <span class="tiny muted">{{ rateio.valor|brl }}</span>
-                    </div>
-                  {% endif %}
+                    {% else %}
+                      <span class="muted">Sem categoria</span>
+                    {% endif %}
+                    <span class="tiny muted">{{ rateio.valor|brl }}</span>
+                  </div>
+                {% empty %}
+                  <span class="muted">Sem categoria</span>
                 {% endfor %}
               </td>
               <td>
-                {% if not lancamento.tem_pessoa %}<span class="muted">—</span>{% endif %}
                 {% for rateio in lancamento.rateios.all %}
-                  {% if rateio.pessoa %}
-                    <div class="tag">
+                  <div class="tag">
+                    {% if rateio.pessoa %}
                       <span class="dot" style="background: {{ rateio.pessoa.cor }}"></span>
                       {{ rateio.pessoa.nome }}
-                      <span class="tiny muted">{{ rateio.valor|brl }}</span>
-                    </div>
-                  {% endif %}
+                    {% else %}
+                      <span class="muted">Sem pessoa</span>
+                    {% endif %}
+                    <span class="tiny muted">{{ rateio.valor|brl }}</span>
+                  </div>
+                {% empty %}
+                  <span class="muted">—</span>
                 {% endfor %}
               </td>
               <td class="right money {% if lancamento.valor < 0 %}neg{% endif %}">{{ lancamento.valor|brl }}</td>

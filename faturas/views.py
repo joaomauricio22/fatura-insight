@@ -352,10 +352,6 @@ def dashboard(request):
         .prefetch_related("rateios__categoria", "rateios__pessoa")
         .order_by("-data", "-id")[:8]
     )
-    for lancamento in transacoes_recentes:
-        rateios = list(lancamento.rateios.all())
-        lancamento.tem_categoria = any(rateio.categoria_id for rateio in rateios)
-        lancamento.tem_pessoa = any(rateio.pessoa_id for rateio in rateios)
     tem_confirmadas = Fatura.objects.filter(status="confirmada").exists()
     tem_confirmada_sem_competencia = Fatura.objects.filter(
         status="confirmada", competencia=""

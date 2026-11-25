@@ -212,6 +212,39 @@ def test_resumo_recente_mostra_todos_os_rateios(client):
 
 
 @pytest.mark.django_db
+def test_resumo_recente_mostra_parcelas_sem_classificacao(client):
+    pessoa = Pessoa.objects.create(nome="João", cor="#2563eb")
+    categoria = Categoria.objects.get(nome="Mercado")
+    fatura = Fatura.objects.create(
+        competencia="2026-11",
+        banco_detectado="itau",
+        status="confirmada",
+    )
+    lancamento = Lancamento.objects.create(
+        fatura=fatura,
+        estabelecimento="Compra parcialmente classificada",
+        valor=Decimal("30.00"),
+    )
+    Rateio.objects.update_or_create(
+        lancamento=lancamento,
+        defaults={
+            "valor": Decimal("10.00"),
+            "categoria": categoria,
+            "pessoa": pessoa,
+        },
+    )
+    Rateio.objects.create(
+        lancamento=lancamento,
+        valor=Decimal("20.00"),
+    )
+
+    conteudo = client.get(reverse("dashboard")).content.decode()
+    assert "Sem categoria" in conteudo
+    assert "Sem pessoa" in conteudo
+    assert "R$ 20,00" in conteudo
+
+
+@pytest.mark.django_db
 def test_dashboard_ignora_competencia_invalida_existente(client):
     Fatura.objects.create(
         competencia="invalida",
