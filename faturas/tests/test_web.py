@@ -154,6 +154,28 @@ def test_categorizar_rateio_individual_nao_altera_outras_parcelas(client):
 
 
 @pytest.mark.django_db
+def test_categorizar_com_ids_inexistentes_nao_quebra(client, fatura):
+    lancamento = fatura.lancamentos.first()
+    rateio = lancamento.rateios.get()
+
+    resposta = client.post(
+        reverse("categorizar_lancamento", args=[lancamento.pk]),
+        {"categoria": "999999", "pessoa": ""},
+    )
+    assert resposta.status_code == 302
+    rateio.refresh_from_db()
+    assert rateio.categoria_id is None
+
+    resposta = client.post(
+        reverse("categorizar_lancamento", args=[lancamento.pk]),
+        {"categoria": "", "pessoa": "999999"},
+    )
+    assert resposta.status_code == 302
+    rateio.refresh_from_db()
+    assert rateio.pessoa_id is None
+
+
+@pytest.mark.django_db
 def test_categorizar_criando_regra(client, fatura):
     categoria = Categoria.objects.get(nome="Mercado")
     lancamento = fatura.lancamentos.first()

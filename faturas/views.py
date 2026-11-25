@@ -10,7 +10,7 @@ from pathlib import Path
 from django.contrib import messages
 from django.conf import settings
 from django.core.paginator import Paginator
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.db.models import Case, Count, F, Max, Q, Sum, Value, When
 from django.http import FileResponse, Http404, HttpResponseRedirect
 from django.shortcuts import get_object_or_404, redirect, render
@@ -788,39 +788,53 @@ def _aplicar_categorizacao(request, lancamento: Lancamento, rateio: Rateio | Non
         messages.error(request, "Categoria ou pessoa inválida.")
         return redirect("fatura_detalhe", pk=lancamento.fatura_id)
 
-    with transaction.atomic():
-        if not _reservar_fatura_para_edicao(lancamento.fatura_id):
-            return _negar_alteracao_duplicada(request, lancamento.fatura_id)
-        if rateio is None:
-            rateio = Rateio.objects.create(
-                lancamento=lancamento, valor=lancamento.valor
-            )
-        rateio.categoria_id = categoria_numero
-        rateio.pessoa_id = pessoa_numero
-        rateio.save(update_fields=["categoria", "pessoa"])
+    if categoria_numero and not Categoria.objects.filter(pk=categoria_numero).exists():
+        messages.error(request, "A categoria selecionada não existe mais.")
+        return redirect("fatura_detalhe", pk=lancamento.fatura_id)
+    if pessoa_numero and not Pessoa.objects.filter(pk=pessoa_numero).exists():
+        messages.error(request, "A pessoa selecionada não existe mais.")
+        return redirect("fatura_detalhe", pk=lancamento.fatura_id)
 
-        if (
-            request.POST.get("criar_regra")
-            and lancamento.estabelecimento
-            and (categoria_numero or pessoa_numero)
-        ):
-            regra = Regra.objects.filter(
-                tipo="contem", padrao__iexact=lancamento.estabelecimento
-            ).first()
-            if regra is None:
-                regra = Regra(
-                    tipo="contem",
-                    padrao=lancamento.estabelecimento,
-                    nome=f"Auto: {lancamento.estabelecimento}",
-                    prioridade=10,
+    try:
+        with transaction.atomic():
+            if not _reservar_fatura_para_edicao(lancamento.fatura_id):
+                return _negar_alteracao_duplicada(request, lancamento.fatura_id)
+            if rateio is None:
+                rateio = Rateio.objects.create(
+                    lancamento=lancamento, valor=lancamento.valor
                 )
-            regra.categoria_id = categoria_numero
-            regra.pessoa_id = pessoa_numero
-            regra.ativo = True
-            regra.save()
-            criou_regra = True
-        else:
-            criou_regra = False
+            rateio.categoria_id = categoria_numero
+            rateio.pessoa_id = pessoa_numero
+            rateio.save(update_fields=["categoria", "pessoa"])
+
+            if (
+                request.POST.get("criar_regra")
+                and lancamento.estabelecimento
+                and (categoria_numero or pessoa_numero)
+            ):
+                regra = Regra.objects.filter(
+                    tipo="contem", padrao__iexact=lancamento.estabelecimento
+                ).first()
+                if regra is None:
+                    regra = Regra(
+                        tipo="contem",
+                        padrao=lancamento.estabelecimento,
+                        nome=f"Auto: {lancamento.estabelecimento}",
+                        prioridade=10,
+                    )
+                regra.categoria_id = categoria_numero
+                regra.pessoa_id = pessoa_numero
+                regra.ativo = True
+                regra.save()
+                criou_regra = True
+            else:
+                criou_regra = False
+    except IntegrityError:
+        messages.error(
+            request,
+            "A categoria ou pessoa foi removida durante a operação. Tente novamente.",
+        )
+        return redirect("fatura_detalhe", pk=lancamento.fatura_id)
 
     if criou_regra:
         messages.success(
