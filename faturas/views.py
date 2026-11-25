@@ -11,7 +11,7 @@ from django.contrib import messages
 from django.conf import settings
 from django.core.paginator import Paginator
 from django.db import transaction
-from django.db.models import Case, Count, F, Q, Sum, Value, When
+from django.db.models import Case, Count, F, Max, Q, Sum, Value, When
 from django.http import FileResponse, Http404, HttpResponseRedirect
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -19,6 +19,7 @@ from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_GET, require_POST
 
+from .domain.juros import EntradaJuros, calcular
 from .domain.valores import MESES_NOME, cores_barra
 from .forms import (
     CORES_PADRAO,
@@ -207,13 +208,33 @@ def dashboard(request):
         .select_related("cartao")
         .order_by("-data_vencimento", "-criado_em")[:12]
     )
-    for fatura in faturas:
-        fatura.resultado = fatura.resultado_juros()
-
+    hoje = timezone.localdate()
     em_atraso = []
-    for fatura in Fatura.objects.filter(status="confirmada").select_related("cartao"):
-        resultado = fatura.resultado_juros()
-        if resultado and resultado.status in ("em_atraso", "parcial_em_atraso"):
+    candidatos_atraso = (
+        Fatura.objects.filter(status="confirmada", data_vencimento__lt=hoje)
+        .select_related("cartao")
+        .annotate(
+            valor_pago_resumo=Sum("pagamentos__valor"),
+            data_pagamento_resumo=Max("pagamentos__data"),
+        )
+    )
+    for fatura in candidatos_atraso:
+        if fatura.valor_total is None or fatura.data_vencimento is None:
+            continue
+        resultado = calcular(
+            EntradaJuros(
+                valor_total=fatura.valor_total,
+                data_vencimento=fatura.data_vencimento,
+                hoje=hoje,
+                valor_pago=fatura.valor_pago_resumo or ZERO,
+                data_pagamento=fatura.data_pagamento_resumo,
+                taxa_rotativo_mes=fatura.taxa_rotativo_mes,
+                taxa_atraso_mes=fatura.taxa_atraso_mes,
+                taxa_mora_mes=fatura.taxa_mora_mes,
+                multa_pct=fatura.multa_pct,
+            )
+        )
+        if resultado.status in ("em_atraso", "parcial_em_atraso"):
             fatura.resultado = resultado
             em_atraso.append(fatura)
     total_encargos = sum(
@@ -327,6 +348,9 @@ def dashboard(request):
         .order_by("-data", "-id")[:8]
     )
     tem_confirmadas = Fatura.objects.filter(status="confirmada").exists()
+    tem_confirmada_sem_competencia = Fatura.objects.filter(
+        status="confirmada", competencia=""
+    ).exists()
     contexto = {
         "faturas": faturas,
         "em_atraso": em_atraso,
@@ -337,7 +361,7 @@ def dashboard(request):
         "total_faturas": Fatura.objects.exclude(status="duplicada").count(),
         "sem_faturas": sem_faturas,
         "sem_confirmadas": not tem_confirmadas,
-        "sem_competencia": tem_confirmadas and not meses_disponiveis,
+        "sem_competencia": tem_confirmada_sem_competencia,
         "mes_selecionado": mes_selecionado,
         "mes_rotulo": _rotulo_competencia(mes_selecionado),
         "mes_anterior": mes_anterior,
@@ -602,13 +626,29 @@ def revisar_fatura(request, pk: int):
         form = FaturaCabecalhoForm(instance=fatura)
 
     lancamentos = fatura.lancamentos.all()
-    total_calculado = fatura.total_calculado
-    diferenca = fatura.diferenca_reconciliacao
-    total_dentro_tolerancia = fatura.total_dentro_tolerancia
-    avisos_secoes = fatura.avisos_reconciliacao_secoes()
-    reconciliado = (
-        total_dentro_tolerancia and total_calculado is not None and not avisos_secoes
+    soma_lancamentos = (
+        fatura.lancamentos.exclude(tipo="pagamento").aggregate(
+            total=Sum("valor")
+        )["total"]
+        or ZERO
     )
+    soma_pagamentos = -(
+        fatura.lancamentos.filter(tipo="pagamento").aggregate(
+            total=Sum("valor")
+        )["total"]
+        or ZERO
+    )
+    total_calculado = (fatura.saldo_anterior or ZERO) + soma_lancamentos - soma_pagamentos
+    diferenca = (
+        fatura.valor_total - total_calculado
+        if fatura.valor_total is not None
+        else ZERO
+    )
+    total_dentro_tolerancia = (
+        fatura.valor_total is not None and abs(diferenca) <= Decimal("0.05")
+    )
+    avisos_secoes = fatura.avisos_reconciliacao_secoes()
+    reconciliado = total_dentro_tolerancia and not avisos_secoes
     contexto = {
         "fatura": fatura,
         "form": form,
@@ -618,8 +658,8 @@ def revisar_fatura(request, pk: int):
         "total_calculado": total_calculado,
         "total_dentro_tolerancia": total_dentro_tolerancia,
         "avisos_secoes": avisos_secoes,
-        "soma_lancamentos": fatura.soma_lancamentos,
-        "soma_pagamentos": fatura.soma_pagamentos,
+        "soma_lancamentos": soma_lancamentos,
+        "soma_pagamentos": soma_pagamentos,
         "pdf_url": (
             reverse("baixar_fatura", args=[fatura.pk, fatura.token_arquivo])
             + "?inline=1"

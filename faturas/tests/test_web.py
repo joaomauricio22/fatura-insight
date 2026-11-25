@@ -499,6 +499,27 @@ def test_lancamento_novo_recebe_rateio_automatico():
 
 
 @pytest.mark.django_db
+def test_rateio_principal_acompanha_valor_e_e_recriado_se_removido():
+    fatura = Fatura.objects.create(competencia="2026-11", banco_detectado="itau")
+    lancamento = Lancamento.objects.create(
+        fatura=fatura,
+        estabelecimento="Compra",
+        valor=Decimal("25.00"),
+    )
+    rateio = lancamento.rateios.get()
+
+    lancamento.valor = Decimal("30.00")
+    lancamento.save(update_fields=["valor"])
+    rateio.refresh_from_db()
+    assert rateio.valor == Decimal("30.00")
+
+    rateio.delete()
+    assert not lancamento.rateios.exists()
+    lancamento.save(update_fields=["valor"])
+    assert lancamento.rateios.get().valor == Decimal("30.00")
+
+
+@pytest.mark.django_db
 def test_filtros_categoria_e_pessoa_usam_o_mesmo_rateio(client):
     categoria_a = Categoria.objects.get(nome="Mercado")
     categoria_b = Categoria.objects.get(nome="Lazer")

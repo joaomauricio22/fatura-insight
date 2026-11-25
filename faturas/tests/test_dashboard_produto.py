@@ -132,6 +132,23 @@ def test_fatura_confirmada_sem_competencia_orienta_usuario(client):
 
 
 @pytest.mark.django_db
+def test_qualquer_fatura_confirmada_sem_competencia_mostra_alerta(client):
+    Fatura.objects.create(
+        competencia="2026-10",
+        banco_detectado="itau",
+        status="confirmada",
+    )
+    Fatura.objects.create(
+        competencia="",
+        banco_detectado="itau",
+        status="confirmada",
+    )
+    resposta = client.get(reverse("dashboard"))
+    assert resposta.context["sem_competencia"] is True
+    assert "Fatura confirmada sem competência" in resposta.content.decode()
+
+
+@pytest.mark.django_db
 def test_alerta_de_atraso_nao_fica_limitado_a_doze_faturas(client):
     cartao = Cartao.objects.create(nome="Itaú", banco="itau")
     antiga = None

@@ -295,13 +295,17 @@ class Fatura(models.Model):
             subtotais[chave] = subtotais.get(chave, ZERO) + subtotal
 
         avisos: list[str] = []
+        nomes = {nome for nome, _ in subtotais}
+        if not nomes:
+            return avisos
+        somas = {
+            (item["secao"], item["portador"] or None): item["total"] or ZERO
+            for item in self.lancamentos.filter(secao__in=nomes)
+            .values("secao", "portador")
+            .annotate(total=Sum("valor"))
+        }
         for (nome, portador), subtotal in subtotais.items():
-            consulta = self.lancamentos.filter(secao=nome)
-            if portador is not None:
-                consulta = consulta.filter(portador=portador)
-            else:
-                consulta = consulta.filter(Q(portador="") | Q(portador__isnull=True))
-            soma = consulta.aggregate(total=Sum("valor"))["total"] or ZERO
+            soma = somas.get((nome, portador), ZERO)
             if abs(subtotal - soma) > Decimal("0.05"):
                 avisos.append(
                     f"Seção “{nome}”: subtotal impresso {formatar_moeda(subtotal)}, "
@@ -384,13 +388,15 @@ class Lancamento(models.Model):
         return f"{data} {self.estabelecimento} {self.valor}"
 
     def save(self, *args, **kwargs):
-        novo = self.pk is None
         super().save(*args, **kwargs)
-        if novo and not kwargs.get("raw"):
-            Rateio.objects.get_or_create(
-                lancamento=self,
-                defaults={"valor": self.valor},
-            )
+        if kwargs.get("raw"):
+            return
+        rateios = list(self.rateios.all())
+        if not rateios:
+            Rateio.objects.create(lancamento=self, valor=self.valor)
+        elif len(rateios) == 1 and rateios[0].valor != self.valor:
+            rateios[0].valor = self.valor
+            rateios[0].save(update_fields=["valor"])
 
     @property
     def rateio_principal(self) -> "Rateio | None":
