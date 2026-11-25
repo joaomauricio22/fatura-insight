@@ -654,6 +654,34 @@ def test_filtros_categoria_e_pessoa_usam_o_mesmo_rateio(client):
 
 
 @pytest.mark.django_db
+def test_lista_lancamentos_mostra_parcelas_sem_classificacao(client):
+    categoria = Categoria.objects.get(nome="Mercado")
+    pessoa = Pessoa.objects.create(nome="João", cor="#2563eb")
+    fatura = Fatura.objects.create(competencia="2026-11", banco_detectado="itau")
+    lancamento = Lancamento.objects.create(
+        fatura=fatura,
+        estabelecimento="Compra parcialmente classificada",
+        valor=Decimal("30.00"),
+    )
+    Rateio.objects.update_or_create(
+        lancamento=lancamento,
+        defaults={
+            "valor": Decimal("10.00"),
+            "categoria": categoria,
+            "pessoa": pessoa,
+        },
+    )
+    Rateio.objects.create(lancamento=lancamento, valor=Decimal("20.00"))
+
+    resposta = client.get(reverse("lancamentos"))
+    conteudo = resposta.content.decode()
+    assert "Sem categoria" in conteudo
+    assert "Sem pessoa" in conteudo
+    assert "R$ 20,00" in conteudo
+    assert len(resposta.context["pagina"][0].rateios_exibicao) == 2
+
+
+@pytest.mark.django_db
 def test_filtro_de_tipo_invalido_mostra_erro(client):
     resposta = client.get(reverse("lancamentos"), {"tipo": "inexistente"})
     assert "Filtro inválido" in resposta.content.decode()

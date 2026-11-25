@@ -151,28 +151,32 @@
             </td>
             <td>
               {% for rateio in lancamento.rateios_exibicao %}
-                {% if rateio.categoria %}
-                  <div class="tag">
+                <div class="tag">
+                  {% if rateio.categoria %}
                     <span class="dot" style="background: {{ rateio.categoria.cor }}"></span>
                     {{ rateio.categoria.nome }}
-                    <span class="tiny muted">{{ rateio.valor|brl }}</span>
-                  </div>
-                {% endif %}
+                  {% else %}
+                    <span class="muted">Sem categoria</span>
+                  {% endif %}
+                  <span class="tiny muted">{{ rateio.valor|brl }}</span>
+                </div>
               {% empty %}
-                <span class="muted">—</span>
+                <span class="muted">Sem categoria</span>
               {% endfor %}
             </td>
             <td>
               {% for rateio in lancamento.rateios_exibicao %}
-                {% if rateio.pessoa %}
-                  <div class="tag">
+                <div class="tag">
+                  {% if rateio.pessoa %}
                     <span class="dot" style="background: {{ rateio.pessoa.cor }}"></span>
                     {{ rateio.pessoa.nome }}
-                    <span class="tiny muted">{{ rateio.valor|brl }}</span>
-                  </div>
-                {% endif %}
+                  {% else %}
+                    <span class="muted">Sem pessoa</span>
+                  {% endif %}
+                  <span class="tiny muted">{{ rateio.valor|brl }}</span>
+                </div>
               {% empty %}
-                <span class="muted">—</span>
+                <span class="muted">Sem pessoa</span>
               {% endfor %}
             </td>
           </tr>
