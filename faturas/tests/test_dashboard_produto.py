@@ -6,7 +6,7 @@ from django.core.files.base import ContentFile
 from django.test import Client
 from django.urls import reverse
 
-from faturas.models import Cartao, Categoria, Fatura, Lancamento, Rateio
+from faturas.models import Cartao, Categoria, Fatura, Lancamento, Pessoa, Rateio
 
 
 def _cliente():
@@ -167,6 +167,48 @@ def test_alerta_de_atraso_nao_fica_limitado_a_doze_faturas(client):
 
     resposta = client.get(reverse("dashboard"))
     assert antiga in resposta.context["em_atraso"]
+
+
+@pytest.mark.django_db
+def test_resumo_recente_mostra_todos_os_rateios(client):
+    pessoa_a = Pessoa.objects.create(nome="João", cor="#2563eb")
+    pessoa_b = Pessoa.objects.create(nome="Maria", cor="#db2777")
+    categoria_a = Categoria.objects.get(nome="Mercado")
+    categoria_b = Categoria.objects.get(nome="Lazer")
+    fatura = Fatura.objects.create(
+        competencia="2026-11",
+        banco_detectado="itau",
+        status="confirmada",
+    )
+    lancamento = Lancamento.objects.create(
+        fatura=fatura,
+        estabelecimento="Compra dividida",
+        valor=Decimal("30.00"),
+    )
+    Rateio.objects.update_or_create(
+        lancamento=lancamento,
+        defaults={
+            "valor": Decimal("10.00"),
+            "categoria": categoria_a,
+            "pessoa": pessoa_a,
+        },
+    )
+    Rateio.objects.create(
+        lancamento=lancamento,
+        valor=Decimal("20.00"),
+        categoria=categoria_b,
+        pessoa=pessoa_b,
+    )
+
+    resposta = client.get(reverse("dashboard"))
+    conteudo = resposta.content.decode()
+    assert "Dividido em 2 parcelas" in conteudo
+    assert categoria_a.nome in conteudo
+    assert categoria_b.nome in conteudo
+    assert pessoa_a.nome in conteudo
+    assert pessoa_b.nome in conteudo
+    assert "R$ 10,00" in conteudo
+    assert "R$ 20,00" in conteudo
 
 
 @pytest.mark.django_db

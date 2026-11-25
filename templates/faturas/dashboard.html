@@ -208,9 +208,36 @@
           {% for lancamento in transacoes_recentes %}
             <tr>
               <td class="nowrap">{{ lancamento.data|date:"d/m"|default:"—" }}</td>
-              <td><a href="{% url 'fatura_detalhe' lancamento.fatura.pk %}">{{ lancamento.estabelecimento|default:lancamento.descricao_original }}</a></td>
-              <td>{% if lancamento.categoria %}<span class="tag"><span class="dot" style="background: {{ lancamento.categoria.cor }}"></span>{{ lancamento.categoria.nome }}</span>{% else %}<span class="muted">Sem categoria</span>{% endif %}</td>
-              <td>{{ lancamento.pessoa.nome|default:"—" }}</td>
+              <td>
+                <a href="{% url 'fatura_detalhe' lancamento.fatura.pk %}">{{ lancamento.estabelecimento|default:lancamento.descricao_original }}</a>
+                {% if lancamento.rateios.all|length > 1 %}
+                  <div class="tiny muted">Dividido em {{ lancamento.rateios.all|length }} parcelas</div>
+                {% endif %}
+              </td>
+              <td>
+                {% if not lancamento.tem_categoria %}<span class="muted">Sem categoria</span>{% endif %}
+                {% for rateio in lancamento.rateios.all %}
+                  {% if rateio.categoria %}
+                    <div class="tag">
+                      <span class="dot" style="background: {{ rateio.categoria.cor }}"></span>
+                      {{ rateio.categoria.nome }}
+                      <span class="tiny muted">{{ rateio.valor|brl }}</span>
+                    </div>
+                  {% endif %}
+                {% endfor %}
+              </td>
+              <td>
+                {% if not lancamento.tem_pessoa %}<span class="muted">—</span>{% endif %}
+                {% for rateio in lancamento.rateios.all %}
+                  {% if rateio.pessoa %}
+                    <div class="tag">
+                      <span class="dot" style="background: {{ rateio.pessoa.cor }}"></span>
+                      {{ rateio.pessoa.nome }}
+                      <span class="tiny muted">{{ rateio.valor|brl }}</span>
+                    </div>
+                  {% endif %}
+                {% endfor %}
+              </td>
               <td class="right money {% if lancamento.valor < 0 %}neg{% endif %}">{{ lancamento.valor|brl }}</td>
             </tr>
           {% empty %}
