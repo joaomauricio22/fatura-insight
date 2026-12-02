@@ -4,10 +4,11 @@ from pathlib import Path
 
 import pytest
 from django.core.files.base import ContentFile
-from django.test import Client
 from django.urls import reverse
 
 from faturas.models import Fatura, Lancamento, Pagamento
+
+from .utils import cliente_logado
 
 
 @pytest.mark.django_db(transaction=True)
@@ -31,7 +32,7 @@ def test_excluir_fatura_remove_registros_e_pdf(tmp_path, settings):
         valor=Decimal("20.00"),
     )
 
-    cliente = Client(SERVER_NAME="localhost")
+    cliente = cliente_logado()
     resposta = cliente.post(reverse("excluir_fatura", args=[fatura.pk]))
 
     assert resposta.status_code == 302
@@ -55,7 +56,7 @@ def test_excluir_fatura_remove_pdf_legado(tmp_path, settings):
     antigo.parent.mkdir(parents=True)
     antigo.write_bytes(b"%PDF-antigo")
 
-    cliente = Client(SERVER_NAME="localhost")
+    cliente = cliente_logado()
     resposta = cliente.post(reverse("excluir_fatura", args=[fatura.pk]))
 
     assert resposta.status_code == 302
@@ -74,7 +75,7 @@ def test_excluir_fatura_nao_aceita_get(client):
 @pytest.mark.django_db
 def test_excluir_fatura_exige_csrf():
     fatura = Fatura.objects.create(competencia="2026-11", banco_detectado="itau")
-    cliente = Client(SERVER_NAME="localhost", enforce_csrf_checks=True)
+    cliente = cliente_logado(enforce_csrf_checks=True)
 
     resposta = cliente.post(reverse("excluir_fatura", args=[fatura.pk]))
 

@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+
+{% block title %}Entrar · Fatura Insight{% endblock %}
+
+{% block content %}
+<section class="auth">
+  <div class="card auth-card">
+    <h1 class="card-title">Entrar</h1>
+    <p class="card-subtitle">Acesso restrito às suas faturas.</p>
+
+    {% if form.errors %}
+      <div class="alert alert-erro" role="alert">
+        Usuário ou senha inválidos. Tente novamente.
+      </div>
+    {% endif %}
+
+    <form method="post" class="auth-form">
+      {% csrf_token %}
+      <input type="hidden" name="next" value="{{ next }}">
+
+      <div class="field">
+        <label for="id_username">Usuário</label>
+        <input
+          type="text"
+          name="username"
+          id="id_username"
+          autocomplete="username"
+          autocapitalize="none"
+          spellcheck="false"
+          required
+          autofocus
+        >
+      </div>
+
+      <div class="field">
+        <label for="id_password">Senha</label>
+        <input
+          type="password"
+          name="password"
+          id="id_password"
+          autocomplete="current-password"
+          required
+        >
+      </div>
+
+      <button class="btn btn-primary btn-block" type="submit">Entrar</button>
+    </form>
+  </div>
+
+  <p class="auth-note small muted">
+    Seus PDFs ficam no armazenamento privado configurado para esta instalação.
+  </p>
+</section>
+{% endblock %}

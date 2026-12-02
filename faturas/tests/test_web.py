@@ -8,11 +8,12 @@ from django.core.files.base import ContentFile
 from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.db import IntegrityError, transaction
-from django.test import Client
 from django.urls import reverse
 
 from faturas.models import Cartao, Categoria, Fatura, Lancamento, Pagamento, Pessoa, Rateio, Regra
 from faturas.services.categorizacao import aplicar_regras
+
+from .utils import cliente_logado
 
 
 @pytest.fixture
@@ -253,7 +254,7 @@ def test_pdf_so_e_baixado_com_token_valido(tmp_path, settings):
     )
     fatura.arquivo.save("fatura.pdf", ContentFile(b"%PDF-teste"), save=True)
 
-    cliente = Client(SERVER_NAME="localhost")
+    cliente = cliente_logado()
     url = reverse("baixar_fatura", args=[fatura.pk, fatura.token_arquivo])
     resposta = cliente.get(url)
     assert resposta.status_code == 200
@@ -280,7 +281,7 @@ def test_download_migra_pdf_do_local_antigo(tmp_path, settings):
     antigo.parent.mkdir(parents=True)
     antigo.write_bytes(b"%PDF-antigo")
 
-    cliente = Client(SERVER_NAME="localhost")
+    cliente = cliente_logado()
     resposta = cliente.get(
         reverse("baixar_fatura", args=[fatura.pk, fatura.token_arquivo])
     )

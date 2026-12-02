@@ -34,7 +34,7 @@ from .forms import (
 )
 from .models import Cartao, Categoria, Fatura, Lancamento, Pagamento, Pessoa, Rateio, Regra, TentativaPdf
 from .parsers.base import ErroImportacao, PdfProtegido
-from .services.arquivos import garantir_arquivo_privado
+from .services.arquivos import abrir_arquivo_fatura
 from .services.categorizacao import aplicar_regras_em_lote
 from .services.importacao import (
     FaturaDuplicada,
@@ -682,14 +682,15 @@ def baixar_fatura(request, pk: int, token: str):
         raise Http404("Arquivo não encontrado.")
     if not fatura.arquivo:
         raise Http404("Arquivo não encontrado.")
-    caminho = garantir_arquivo_privado(fatura)
-    if caminho is None or not caminho.is_file():
+    try:
+        stream = abrir_arquivo_fatura(fatura)
+    except (FileNotFoundError, OSError):
         raise Http404("Arquivo não encontrado.")
 
     nome = f"{fatura.banco_detectado or 'fatura'}-{fatura.competencia or 'sem-competencia'}.pdf"
     inline = request.GET.get("inline") == "1"
     resposta = FileResponse(
-        caminho.open("rb"),
+        stream,
         as_attachment=not inline,
         filename=nome,
         content_type="application/pdf",

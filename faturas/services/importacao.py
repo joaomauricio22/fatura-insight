@@ -15,6 +15,7 @@ from django.db import IntegrityError, transaction
 from ..models import Cartao, Fatura, Lancamento, Pessoa, Regra
 from ..parsers import extrair
 from ..parsers.base import ErroImportacao, PdfProtegido
+from .arquivos import remover_arquivo_fatura
 from .categorizacao import aplicar_regras
 from .senhas import obter_senha_banco, obter_senhas_salvas, salvar_senha_banco
 
@@ -354,15 +355,4 @@ def excluir_fatura(fatura: Fatura) -> None:
     if not arquivo:
         return
 
-    def apagar_arquivo() -> None:
-        caminhos = [
-            Path(arquivo.path),
-            Path(settings.BASE_DIR) / "dados" / "media" / arquivo.name,
-        ]
-        for caminho in caminhos:
-            try:
-                caminho.unlink(missing_ok=True)
-            except Exception:
-                logger.warning("Não foi possível apagar o PDF %s", caminho)
-
-    transaction.on_commit(apagar_arquivo)
+    transaction.on_commit(lambda: remover_arquivo_fatura(arquivo))

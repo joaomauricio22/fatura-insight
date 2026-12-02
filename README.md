@@ -1,6 +1,6 @@
 # Fatura Insight
 
-Aplicativo local (single-user) para analisar faturas de cartão de crédito em PDF:
+Aplicativo single-user para analisar faturas de cartão de crédito em PDF:
 
 - extrai os lançamentos do PDF (texto selecionável, sem OCR);
 - confere a soma dos lançamentos contra o total da fatura;
@@ -8,8 +8,9 @@ Aplicativo local (single-user) para analisar faturas de cartão de crédito em P
 - calcula uma **estimativa de encargos por atraso** usando as taxas impressas na
   própria fatura, com memória de cálculo e projeções.
 
-Tudo roda na sua máquina. Nenhum PDF, texto extraído ou dado é enviado para
-serviços externos.
+Por padrão, tudo roda na sua máquina, sem enviar PDFs ou textos para serviços
+externos. Também é possível publicar com login, PostgreSQL e armazenamento de
+PDFs em nuvem — veja [Hospedagem](#hospedagem).
 
 ## Requisitos
 
@@ -23,7 +24,11 @@ cd C:\Users\jo22m\dev\fatura-insight
 python -m venv .venv
 .venv\Scripts\python -m pip install -r requirements.txt
 .venv\Scripts\python manage.py migrate
+.venv\Scripts\python manage.py createsuperuser
 ```
+
+O `createsuperuser` cria a conta de acesso. A aplicação exige login em todas as
+telas, inclusive no uso local.
 
 Opcional: copie `.env.example` para `.env` e ajuste `DJANGO_DEBUG`/`DJANGO_SECRET_KEY`.
 
@@ -33,7 +38,7 @@ Opcional: copie `.env.example` para `.env` e ajuste `DJANGO_DEBUG`/`DJANGO_SECRE
 .venv\Scripts\python manage.py runserver
 ```
 
-Abra <http://127.0.0.1:8000>.
+Abra <http://127.0.0.1:8000> e entre em `/contas/entrar/` com a conta criada.
 
 ## Fluxo de uso
 
@@ -158,9 +163,95 @@ Smoke test com o PDF de exemplo:
   ou pelo comando `manage.py mover_pdfs_privado`.
 - A chave local de criptografia (`dados/.chave_senhas`) também é ignorada.
 - O banco SQLite (`db.sqlite3`) também é ignorado.
-- Não há telemetria, CDN ou chamadas externas.
-- O app é local e single-user, sem autenticação. Use `runserver` em loopback; não
-  exponha em `0.0.0.0` ou na rede sem adicionar autenticação e autorização.
+- Não há telemetria, CDN ou chamadas externas no modo local.
+- No modo local o app não tem autenticação: use `runserver` em loopback e não
+  exponha em `0.0.0.0` ou na rede.
+- No modo publicado, todas as telas exigem login (`/contas/entrar/`) e os PDFs
+  ficam em um bucket privado, servidos apenas por rota autenticada com token.
+
+## Hospedagem
+
+O GitHub Pages **não serve** para este projeto: ele só publica HTML/CSS/JS e não
+executa Django, banco nem upload de PDF. Para acesso público, use um serviço que
+rode Python (Render, Railway, Fly.io ou VPS).
+
+O projeto já vem preparado para:
+
+- login obrigatório em todas as telas, exceto a página de entrada e o login do admin;
+- PostgreSQL via `DATABASE_URL`;
+- PDFs em bucket S3-compatível (Cloudflare R2, Supabase Storage ou AWS S3);
+- arquivos estáticos com WhiteNoise;
+- Gunicorn como servidor WSGI;
+- cookies seguros, HTTPS e HSTS quando `DJANGO_DEBUG=0`.
+
+### Passo a passo com Render + Neon + Cloudflare R2
+
+1. **Banco:** crie um PostgreSQL gratuito no [Neon](https://neon.tech) e copie a
+   connection string (`postgresql://...?...sslmode=require`).
+2. **PDFs:** crie um bucket **privado** no Cloudflare R2 e um token de API com
+   permissão de leitura e escrita. Anote o endpoint
+   `https://<account-id>.r2.cloudflarestorage.com`.
+3. **Chave das senhas:** gere uma chave Fernet e guarde-a no gerenciador de senhas:
+
+   ```cmd
+   .venv\Scripts\python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+   ```
+
+4. **Deploy:** no Render, escolha **New → Blueprint**, conecte o repositório e
+   confirme o `render.yaml`. Preencha as variáveis pedidas:
+   - `PDF_PASSWORD_KEY`: a chave do passo 3;
+   - `DATABASE_URL`: a string do Neon;
+   - `AWS_STORAGE_BUCKET_NAME`, `AWS_S3_ENDPOINT_URL`, `AWS_ACCESS_KEY_ID`,
+     `AWS_SECRET_ACCESS_KEY`: dados do R2.
+5. **Usuário:** crie o único usuário no Shell do Render:
+
+   ```bash
+   DJANGO_SUPERUSER_USERNAME=seu-usuario \
+   DJANGO_SUPERUSER_EMAIL=voce@exemplo.com \
+   DJANGO_SUPERUSER_PASSWORD='uma-senha-longa' \
+   python manage.py createsuperuser --noinput
+   ```
+
+   Se o Shell não estiver disponível no plano, rode o mesmo comando na sua
+   máquina apontando `DATABASE_URL` para o Neon e com as demais variáveis de
+   produção definidas.
+6. Acesse `https://<seu-servico>.onrender.com/contas/entrar/`.
+
+O `build.sh` executa `collectstatic` e `migrate` em cada deploy. O Render injeta
+`RENDER_EXTERNAL_HOSTNAME`, que já é aceito automaticamente em `ALLOWED_HOSTS` e
+`CSRF_TRUSTED_ORIGINS`.
+
+### Variáveis de ambiente
+
+| Variável | Obrigatória em produção | Função |
+| --- | --- | --- |
+| `DJANGO_DEBUG` | sim (`0`) | desliga modo debug e ativa segurança |
+| `DJANGO_SECRET_KEY` | sim | chave única do Django |
+| `PDF_PASSWORD_KEY` | sim | criptografa senhas de PDF salvadas |
+| `DATABASE_URL` | sim | conexão PostgreSQL |
+| `AWS_STORAGE_BUCKET_NAME` | sim, para persistir PDFs | bucket privado |
+| `AWS_S3_ENDPOINT_URL` | para R2/Supabase | endpoint S3-compatível |
+| `AWS_S3_REGION_NAME` | não (`auto`) | região do bucket |
+| `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` | sim, com bucket | credenciais |
+| `DJANGO_ALLOWED_HOSTS` | com domínio próprio | hosts aceitos, separados por vírgula |
+| `DJANGO_CSRF_TRUSTED_ORIGINS` | com domínio próprio | origens `https://...` |
+
+Sem `AWS_STORAGE_BUCKET_NAME`, os PDFs vão para o disco local. Em planos com
+disco efêmero (como o Render Free), eles desaparecem no próximo deploy.
+
+### Operação e segurança
+
+- Não há cadastro público: só o usuário criado por `createsuperuser` entra.
+- O logout exige `POST`; links GET são recusados.
+- Rode **um worker** (`--workers 1`): o upload pendente de senha usa um arquivo
+  temporário local entre requisições.
+- O plano gratuito do Render hiberna após inatividade; o primeiro acesso pode
+  demorar alguns segundos.
+- Faça backup do PostgreSQL (`pg_dump`), do bucket e da `PDF_PASSWORD_KEY`.
+  Sem essa chave, as senhas de PDF salvas não podem ser recuperadas.
+- `/admin/` continua disponível para o superusuário; use senha longa e única.
+- Para domínio próprio, inclua-o em `DJANGO_ALLOWED_HOSTS` e
+  `DJANGO_CSRF_TRUSTED_ORIGINS`.
 
 ## Limitações conhecidas
 
@@ -168,3 +259,8 @@ Smoke test com o PDF de exemplo:
 - O parser do Itaú foi validado nos layouts de 2025 e 2026; variações muito
   diferentes podem exigir ajustes.
 - A data de pagamento considerada é a do último pagamento registrado.
+- Não há isolamento por usuário: qualquer conta autenticada vê todos os dados.
+  Crie apenas uma conta.
+- Não há limite de tentativas de login; use uma senha longa e única.
+- O upload pendente (antes de informar a senha do PDF) usa disco local por até
+  15 minutos; em produção, rode um único worker.

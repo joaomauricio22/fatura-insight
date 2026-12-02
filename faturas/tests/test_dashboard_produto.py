@@ -3,14 +3,15 @@ from decimal import Decimal
 
 import pytest
 from django.core.files.base import ContentFile
-from django.test import Client
 from django.urls import reverse
 
 from faturas.models import Cartao, Categoria, Fatura, Lancamento, Pessoa, Rateio
 
+from .utils import cliente_logado
+
 
 def _cliente():
-    return Client(SERVER_NAME="localhost")
+    return cliente_logado()
 
 
 @pytest.mark.django_db

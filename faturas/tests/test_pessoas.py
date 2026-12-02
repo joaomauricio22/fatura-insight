@@ -4,13 +4,13 @@ from django.urls import reverse
 from faturas.forms import CORES_PADRAO, PessoaForm
 from faturas.models import Pessoa
 
+from .utils import cliente_logado
+
 pytestmark = pytest.mark.django_db
 
 
 def _cliente():
-    from django.test import Client
-
-    return Client(SERVER_NAME="localhost")
+    return cliente_logado()
 
 
 def test_form_normaliza_cor_hex():

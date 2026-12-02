@@ -5,7 +5,6 @@ import time
 
 import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.test import Client
 from django.urls import reverse
 from django.utils import timezone
 
@@ -21,9 +20,11 @@ from faturas.services.importacao import (
 )
 from faturas.services.senhas import obter_senha_banco
 
+from .utils import cliente_logado
+
 
 def _cliente():
-    return Client(SERVER_NAME="localhost")
+    return cliente_logado()
 
 
 def _fatura_extraida():
