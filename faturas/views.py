@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hmac
+import logging
 import re
 import time
 from datetime import timedelta
@@ -8,11 +9,12 @@ from decimal import Decimal
 from pathlib import Path
 
 from django.contrib import messages
+from django.contrib.auth.decorators import login_not_required
 from django.conf import settings
 from django.core.paginator import Paginator
-from django.db import IntegrityError, transaction
+from django.db import IntegrityError, connection, transaction
 from django.db.models import Case, Count, F, Max, Q, Sum, Value, When
-from django.http import FileResponse, Http404, HttpResponseRedirect
+from django.http import FileResponse, Http404, HttpResponseRedirect, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -47,6 +49,8 @@ from .services.senhas import (
     esquecer_senha_banco as remover_senha_banco,
     listar_bancos_com_senha,
 )
+
+logger = logging.getLogger(__name__)
 
 ZERO = Decimal("0")
 SESSION_PDF_PENDENTE = "pdf_pendente"
@@ -1215,3 +1219,26 @@ def aplicar_regras_agora(request):
     else:
         messages.info(request, "Nenhum lançamento precisou de ajuste.")
     return redirect("regras")
+
+
+@login_not_required
+@require_GET
+def saude(request):
+    """Verificação de saúde com acesso ao banco.
+
+    Fica fora do login para poder ser usada por monitoramento externo. Não
+    expõe dados da aplicação: a resposta tem apenas o estado geral.
+    """
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT 1")
+            cursor.fetchone()
+    except Exception:  # noqa: BLE001 - qualquer falha indica banco indisponível
+        logger.warning("Verificação de saúde: banco indisponível.", exc_info=True)
+        return JsonResponse(
+            {"status": "erro", "banco": "indisponivel"},
+            status=503,
+        )
+
+    return JsonResponse({"status": "ok", "banco": "ok"})
+

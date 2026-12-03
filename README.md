@@ -177,7 +177,8 @@ rode Python (Render, Railway, Fly.io ou VPS).
 
 O projeto já vem preparado para:
 
-- login obrigatório em todas as telas, exceto a página de entrada e o login do admin;
+- login obrigatório em todas as telas, exceto a página de entrada, o login do
+  admin e o endpoint de saúde `/saude/`;
 - PostgreSQL via `DATABASE_URL`;
 - PDFs em bucket S3-compatível (Cloudflare R2, Supabase Storage ou AWS S3);
 - arquivos estáticos com WhiteNoise;
@@ -203,19 +204,30 @@ O projeto já vem preparado para:
    - `DATABASE_URL`: a string do Neon;
    - `AWS_STORAGE_BUCKET_NAME`, `AWS_S3_ENDPOINT_URL`, `AWS_ACCESS_KEY_ID`,
      `AWS_SECRET_ACCESS_KEY`: dados do R2.
-5. **Usuário:** crie o único usuário no Shell do Render:
+5. **Usuário:** o plano Free do Render não tem Shell. Crie a conta na sua
+   máquina, apontando para o banco de produção. No **CMD**, a partir da pasta do
+   projeto:
 
-   ```bash
-   DJANGO_SUPERUSER_USERNAME=seu-usuario \
-   DJANGO_SUPERUSER_EMAIL=voce@exemplo.com \
-   DJANGO_SUPERUSER_PASSWORD='uma-senha-longa' \
-   python manage.py createsuperuser --noinput
+   ```cmd
+   set DJANGO_DEBUG=0
+   set DJANGO_SECRET_KEY=chave-temporaria-apenas-para-este-comando
+   set PDF_PASSWORD_KEY=a-mesma-chave-do-passo-3
+   set DATABASE_URL=postgresql://...string-do-neon...
+   .venv\Scripts\python.exe manage.py createsuperuser
    ```
 
-   Se o Shell não estiver disponível no plano, rode o mesmo comando na sua
-   máquina apontando `DATABASE_URL` para o Neon e com as demais variáveis de
-   produção definidas.
-6. Acesse `https://<seu-servico>.onrender.com/contas/entrar/`.
+   Ao terminar, limpe as variáveis e feche essa janela do terminal:
+
+   ```cmd
+   set DATABASE_URL=
+   set DJANGO_SECRET_KEY=
+   set PDF_PASSWORD_KEY=
+   ```
+
+   Use a mesma `PDF_PASSWORD_KEY` do Render: ela é validada na inicialização,
+   mesmo em comandos que não leem PDFs.
+6. Acesse `https://<seu-servico>.onrender.com/contas/entrar/` e entre com a
+   conta criada no passo 5.
 
 O `build.sh` executa `collectstatic` e `migrate` em cada deploy. O Render injeta
 `RENDER_EXTERNAL_HOSTNAME`, que já é aceito automaticamente em `ALLOWED_HOSTS` e
@@ -250,6 +262,10 @@ disco efêmero (como o Render Free), eles desaparecem no próximo deploy.
 - Faça backup do PostgreSQL (`pg_dump`), do bucket e da `PDF_PASSWORD_KEY`.
   Sem essa chave, as senhas de PDF salvas não podem ser recuperadas.
 - `/admin/` continua disponível para o superusuário; use senha longa e única.
+- `/saude/` responde `{"status":"ok","banco":"ok"}` (ou HTTP 503 se o banco
+  estiver fora) sem exigir login e sem expor dados. Use para monitoramento
+  manual; não a configure como health check do Render, pois consultar o banco
+  periodicamente impede o Neon de hibernar e consome a cota gratuita.
 - Para domínio próprio, inclua-o em `DJANGO_ALLOWED_HOSTS` e
   `DJANGO_CSRF_TRUSTED_ORIGINS`.
 
