@@ -23,6 +23,7 @@
       </nav>
       <div class="topbar-actions">
         <span class="topbar-user">{{ user.get_username }}{% if request.workspace %} · {{ request.workspace.nome }}{% endif %}</span>
+        <a class="btn btn-ghost btn-sm" href="{% url 'minha_conta' %}">Conta</a>
         <form method="post" action="{% url 'logout' %}">
           {% csrf_token %}
           <button class="btn btn-ghost btn-sm" type="submit">Sair</button>

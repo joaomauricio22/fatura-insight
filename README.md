@@ -253,7 +253,13 @@ disco efêmero (como o Render Free), eles desaparecem no próximo deploy.
 
 ### Operação e segurança
 
-- Não há cadastro público: só o usuário criado por `createsuperuser` entra.
+- Não há cadastro público: só o usuário criado por `createsuperuser` (ou pelo
+  admin) entra.
+- Os dados são isolados por **Workspace**: cada usuário vê apenas o próprio
+  espaço. Acessos a IDs de outro workspace retornam 404.
+- O login tem limite de tentativas por usuário e por IP (bloqueio temporário).
+- Em `/contas/` o usuário troca a própria senha e pode excluir a conta,
+  removendo dados e PDFs.
 - O logout exige `POST`; links GET são recusados.
 - Rode **um worker** (`--workers 1`): o upload pendente de senha usa um arquivo
   temporário local entre requisições.
@@ -275,8 +281,10 @@ disco efêmero (como o Render Free), eles desaparecem no próximo deploy.
 - O parser do Itaú foi validado nos layouts de 2025 e 2026; variações muito
   diferentes podem exigir ajustes.
 - A data de pagamento considerada é a do último pagamento registrado.
-- Não há isolamento por usuário: qualquer conta autenticada vê todos os dados.
-  Crie apenas uma conta.
-- Não há limite de tentativas de login; use uma senha longa e única.
+- Não há compartilhamento de workspace entre contas (plano familiar futuro):
+  cada conta usa o próprio espaço. Papéis (`admin`, `member`, `viewer`) já
+  existem no modelo, mas ainda não há interface para convidar membros.
+- A recuperação de senha por e-mail ainda não foi implementada; a redefinição
+  é feita pelo admin (`createsuperuser`/`changepassword`).
 - O upload pendente (antes de informar a senha do PDF) usa disco local por até
   15 minutos; em produção, rode um único worker.

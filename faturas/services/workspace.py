@@ -54,3 +54,21 @@ def criar_workspace_para_usuario(user, nome: str | None = None) -> Workspace:
     )
     criar_categorias_padrao(workspace)
     return workspace
+
+
+def excluir_workspace(workspace: Workspace) -> None:
+    """Apaga o workspace, seus dados e os PDFs associados no storage."""
+    from .arquivos import remover_arquivo_fatura
+
+    for fatura in workspace.faturas.all():
+        if fatura.arquivo:
+            remover_arquivo_fatura(fatura.arquivo)
+    workspace.delete()
+
+
+def excluir_conta(user) -> None:
+    """Exclui todos os workspaces do usuário e, por fim, a própria conta."""
+    for membro in user.workspaces.select_related("workspace"):
+        excluir_workspace(membro.workspace)
+    user.delete()
+

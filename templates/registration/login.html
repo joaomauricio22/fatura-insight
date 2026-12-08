@@ -8,7 +8,11 @@
     <h1 class="card-title">Entrar</h1>
     <p class="card-subtitle">Acesso restrito às suas faturas.</p>
 
-    {% if form.errors %}
+    {% if bloqueado %}
+      <div class="alert alert-erro" role="alert">
+        Muitas tentativas de login. Aguarde alguns minutos e tente novamente.
+      </div>
+    {% elif form.errors %}
       <div class="alert alert-erro" role="alert">
         Usuário ou senha inválidos. Tente novamente.
       </div>

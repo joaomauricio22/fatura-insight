@@ -219,6 +219,26 @@ class TentativaPdf(models.Model):
         return f"{self.hash_sha256[:12]}… ({self.tentativas})"
 
 
+class TentativaLogin(models.Model):
+    """Controle persistente de tentativas de login por identificador.
+
+    O identificador pode ser um usuário normalizado ou um endereço IP, o que
+    permite bloquear tanto força bruta em uma conta quanto rajadas de um IP.
+    """
+
+    identificador = models.CharField(max_length=200, primary_key=True)
+    tentativas = models.PositiveIntegerField(default=0)
+    atualizado_em = models.DateTimeField(auto_now=True)
+    bloqueado_ate = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        verbose_name = "tentativa de login"
+        verbose_name_plural = "tentativas de login"
+
+    def __str__(self) -> str:
+        return f"{self.identificador} ({self.tentativas})"
+
+
 def caminho_arquivo_fatura(instance, filename):
     """Prefixo por workspace para isolar os PDFs e facilitar a exclusão."""
     workspace_id = getattr(instance, "workspace_id", None) or "legado"

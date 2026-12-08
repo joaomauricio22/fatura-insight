@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+
+{% block title %}Minha conta · Fatura Insight{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1 class="page-title">Minha conta</h1>
+    <p class="page-subtitle">
+      Usuário: {{ user.get_username }}{% if workspace %} · {{ workspace.nome }}{% endif %}
+    </p>
+  </div>
+</div>
+
+<div class="grid grid-2">
+  <div class="card">
+    <h2 class="card-title mb-16">Alterar senha</h2>
+    <form method="post">
+      {% csrf_token %}
+      {% include "faturas/_form.html" %}
+      <div class="form-actions">
+        <button class="btn btn-primary" type="submit">Alterar senha</button>
+      </div>
+    </form>
+  </div>
+
+  <div class="card">
+    <h2 class="card-title mb-16">Excluir conta</h2>
+    <p class="card-subtitle mb-16">
+      Remove permanentemente sua conta, todos os dados e os PDFs importados.
+      Esta ação não pode ser desfeita.
+    </p>
+    <form method="post" action="{% url 'excluir_conta' %}" onsubmit="return confirm('Excluir a conta e todos os dados? Esta ação não pode ser desfeita.');">
+      {% csrf_token %}
+      <button class="btn btn-danger" type="submit">Excluir conta</button>
+    </form>
+  </div>
+</div>
+{% endblock %}

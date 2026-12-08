@@ -9,6 +9,7 @@ from .models import (
     Pessoa,
     Regra,
     SenhaBanco,
+    TentativaLogin,
     TentativaPdf,
     Workspace,
     WorkspaceMembership,
@@ -91,6 +92,12 @@ class SenhaBancoAdmin(admin.ModelAdmin):
 class TentativaPdfAdmin(admin.ModelAdmin):
     list_display = ("hash_sha256", "workspace", "tentativas", "bloqueado_ate")
     list_filter = ("workspace",)
+
+
+@admin.register(TentativaLogin)
+class TentativaLoginAdmin(admin.ModelAdmin):
+    list_display = ("identificador", "tentativas", "bloqueado_ate", "atualizado_em")
+    search_fields = ("identificador",)
 
 
 admin.site.site_header = "Fatura Insight — administração"
