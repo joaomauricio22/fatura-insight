@@ -15,10 +15,11 @@ def _cliente():
 
 
 @pytest.mark.django_db
-def test_dashboard_foca_no_mes_selecionado_e_mostra_evolucao(client):
-    cartao = Cartao.objects.create(nome="Itaú", banco="itau")
-    categoria = Categoria.objects.get(nome="Mercado")
+def test_dashboard_foca_no_mes_selecionado_e_mostra_evolucao(client, workspace):
+    cartao = Cartao.objects.create(workspace=workspace, nome="Itaú", banco="itau")
+    categoria = Categoria.objects.get(workspace=workspace, nome="Mercado")
     outubro = Fatura.objects.create(
+        workspace=workspace,
         competencia="2026-10",
         banco_detectado="itau",
         cartao=cartao,
@@ -26,6 +27,7 @@ def test_dashboard_foca_no_mes_selecionado_e_mostra_evolucao(client):
         status="confirmada",
     )
     novembro = Fatura.objects.create(
+        workspace=workspace,
         competencia="2026-11",
         banco_detectado="itau",
         cartao=cartao,
@@ -74,13 +76,14 @@ def test_dashboard_sem_faturas_mostra_onboarding(client):
 
 
 @pytest.mark.django_db
-def test_filtro_de_competencia_nos_lancamentos(client):
-    cartao = Cartao.objects.create(nome="Itaú", banco="itau")
+def test_filtro_de_competencia_nos_lancamentos(client, workspace):
+    cartao = Cartao.objects.create(workspace=workspace, nome="Itaú", banco="itau")
     for competencia, nome in (
         ("2026-10", "Compra outubro"),
         ("2026-11", "Compra novembro"),
     ):
         fatura = Fatura.objects.create(
+            workspace=workspace,
             competencia=competencia,
             banco_detectado="itau",
             cartao=cartao,
@@ -101,8 +104,9 @@ def test_filtro_de_competencia_nos_lancamentos(client):
 
 
 @pytest.mark.django_db
-def test_primeiro_mes_sem_base_mostra_sem_comparacao(client):
+def test_primeiro_mes_sem_base_mostra_sem_comparacao(client, workspace):
     fatura = Fatura.objects.create(
+        workspace=workspace,
         competencia="2026-11",
         banco_detectado="itau",
         status="confirmada",
@@ -120,8 +124,9 @@ def test_primeiro_mes_sem_base_mostra_sem_comparacao(client):
 
 
 @pytest.mark.django_db
-def test_fatura_confirmada_sem_competencia_orienta_usuario(client):
+def test_fatura_confirmada_sem_competencia_orienta_usuario(client, workspace):
     Fatura.objects.create(
+        workspace=workspace,
         competencia="",
         banco_detectado="itau",
         status="confirmada",
@@ -133,13 +138,15 @@ def test_fatura_confirmada_sem_competencia_orienta_usuario(client):
 
 
 @pytest.mark.django_db
-def test_qualquer_fatura_confirmada_sem_competencia_mostra_alerta(client):
+def test_qualquer_fatura_confirmada_sem_competencia_mostra_alerta(client, workspace):
     Fatura.objects.create(
+        workspace=workspace,
         competencia="2026-10",
         banco_detectado="itau",
         status="confirmada",
     )
     Fatura.objects.create(
+        workspace=workspace,
         competencia="",
         banco_detectado="itau",
         status="confirmada",
@@ -150,12 +157,13 @@ def test_qualquer_fatura_confirmada_sem_competencia_mostra_alerta(client):
 
 
 @pytest.mark.django_db
-def test_alerta_de_atraso_nao_fica_limitado_a_doze_faturas(client):
-    cartao = Cartao.objects.create(nome="Itaú", banco="itau")
+def test_alerta_de_atraso_nao_fica_limitado_a_doze_faturas(client, workspace):
+    cartao = Cartao.objects.create(workspace=workspace, nome="Itaú", banco="itau")
     antiga = None
     for indice in range(13):
         ano, mes = (2025, 1) if indice == 0 else (2026, 12)
         fatura = Fatura.objects.create(
+            workspace=workspace,
             competencia=f"{ano}-{mes:02d}",
             banco_detectado="itau",
             cartao=cartao,
@@ -171,12 +179,13 @@ def test_alerta_de_atraso_nao_fica_limitado_a_doze_faturas(client):
 
 
 @pytest.mark.django_db
-def test_resumo_recente_mostra_todos_os_rateios(client):
-    pessoa_a = Pessoa.objects.create(nome="João", cor="#2563eb")
-    pessoa_b = Pessoa.objects.create(nome="Maria", cor="#db2777")
-    categoria_a = Categoria.objects.get(nome="Mercado")
-    categoria_b = Categoria.objects.get(nome="Lazer")
+def test_resumo_recente_mostra_todos_os_rateios(client, workspace):
+    pessoa_a = Pessoa.objects.create(workspace=workspace, nome="João", cor="#2563eb")
+    pessoa_b = Pessoa.objects.create(workspace=workspace, nome="Maria", cor="#db2777")
+    categoria_a = Categoria.objects.get(workspace=workspace, nome="Mercado")
+    categoria_b = Categoria.objects.get(workspace=workspace, nome="Lazer")
     fatura = Fatura.objects.create(
+        workspace=workspace,
         competencia="2026-11",
         banco_detectado="itau",
         status="confirmada",
@@ -213,10 +222,11 @@ def test_resumo_recente_mostra_todos_os_rateios(client):
 
 
 @pytest.mark.django_db
-def test_resumo_recente_mostra_parcelas_sem_classificacao(client):
-    pessoa = Pessoa.objects.create(nome="João", cor="#2563eb")
-    categoria = Categoria.objects.get(nome="Mercado")
+def test_resumo_recente_mostra_parcelas_sem_classificacao(client, workspace):
+    pessoa = Pessoa.objects.create(workspace=workspace, nome="João", cor="#2563eb")
+    categoria = Categoria.objects.get(workspace=workspace, nome="Mercado")
     fatura = Fatura.objects.create(
+        workspace=workspace,
         competencia="2026-11",
         banco_detectado="itau",
         status="confirmada",
@@ -246,8 +256,9 @@ def test_resumo_recente_mostra_parcelas_sem_classificacao(client):
 
 
 @pytest.mark.django_db
-def test_dashboard_ignora_competencia_invalida_existente(client):
+def test_dashboard_ignora_competencia_invalida_existente(client, workspace):
     Fatura.objects.create(
+        workspace=workspace,
         competencia="invalida",
         banco_detectado="itau",
         status="confirmada",
@@ -258,9 +269,10 @@ def test_dashboard_ignora_competencia_invalida_existente(client):
 
 
 @pytest.mark.django_db
-def test_revisao_exibe_pdf_lado_a_lado_e_download_inline(tmp_path, settings):
+def test_revisao_exibe_pdf_lado_a_lado_e_download_inline(tmp_path, settings, workspace):
     settings.MEDIA_ROOT = tmp_path
     fatura = Fatura.objects.create(
+        workspace=workspace,
         competencia="2026-11",
         banco_detectado="itau",
         valor_total=Decimal("100.00"),

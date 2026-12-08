@@ -18,7 +18,7 @@ from faturas.services.importacao import (
     importar_pdf_de_caminho,
     limpar_temporarios_antigos,
 )
-from faturas.services.senhas import obter_senha_banco
+from faturas.services.senhas import obter_senha_banco, salvar_senha_banco
 
 from .utils import cliente_logado
 
@@ -48,7 +48,7 @@ def _fatura_extraida():
 
 
 @pytest.mark.django_db
-def test_importacao_salva_senha_do_banco_detectado(tmp_path, monkeypatch, settings):
+def test_importacao_salva_senha_do_banco_detectado(tmp_path, monkeypatch, settings, workspace):
     settings.MEDIA_ROOT = tmp_path
 
     def extrair_falso(caminho, senha=None, on_banco_detectado=None):
@@ -66,16 +66,17 @@ def test_importacao_salva_senha_do_banco_detectado(tmp_path, monkeypatch, settin
         caminho,
         senha="certa",
         lembrar_senha=True,
+        workspace=workspace,
     )
 
     assert fatura.banco_detectado == "itau"
-    assert obter_senha_banco("itau") == "certa"
-    registro = SenhaBanco.objects.get(banco="itau")
+    assert obter_senha_banco(workspace, "itau") == "certa"
+    registro = SenhaBanco.objects.get(workspace=workspace, banco="itau")
     assert bytes(registro.senha_criptografada) != b"certa"
 
 
 @pytest.mark.django_db
-def test_senha_correta_fica_salva_mesmo_se_parser_falhar(tmp_path, monkeypatch, settings):
+def test_senha_correta_fica_salva_mesmo_se_parser_falhar(tmp_path, monkeypatch, settings, workspace):
     settings.MEDIA_ROOT = tmp_path
 
     def extrair_falso(caminho, senha=None, on_banco_detectado=None):
@@ -94,18 +95,17 @@ def test_senha_correta_fica_salva_mesmo_se_parser_falhar(tmp_path, monkeypatch, 
     from faturas.parsers.base import FalhaParsing
 
     with pytest.raises(FalhaParsing):
-        importar_pdf_de_caminho(caminho, senha="certa", lembrar_senha=True)
+        importar_pdf_de_caminho(
+            caminho, senha="certa", lembrar_senha=True, workspace=workspace
+        )
 
-    assert obter_senha_banco("itau") == "certa"
+    assert obter_senha_banco(workspace, "itau") == "certa"
 
 
 @pytest.mark.django_db
-def test_importacao_reutiliza_senha_salva(tmp_path, monkeypatch, settings):
+def test_importacao_reutiliza_senha_salva(tmp_path, monkeypatch, settings, workspace):
     settings.MEDIA_ROOT = tmp_path
-    SenhaBanco.objects.create(banco="itau", senha_criptografada=b"invalido")
-    from faturas.services.senhas import salvar_senha_banco
-
-    salvar_senha_banco("itau", "certa")
+    salvar_senha_banco(workspace, "itau", "certa")
 
     def extrair_falso(caminho, senha=None, on_banco_detectado=None):
         if senha != "certa":
@@ -116,19 +116,20 @@ def test_importacao_reutiliza_senha_salva(tmp_path, monkeypatch, settings):
     caminho = tmp_path / "entrada-2.pdf"
     caminho.write_bytes(b"pdf-falso-2")
 
-    fatura = importar_pdf_de_caminho(caminho, senha=None)
+    fatura = importar_pdf_de_caminho(caminho, senha=None, workspace=workspace)
     assert fatura.pk is not None
 
 
 @pytest.mark.django_db
-def test_fluxo_token_senha_errada_e_acerto(tmp_path, monkeypatch):
+def test_fluxo_token_senha_errada_e_acerto(tmp_path, monkeypatch, workspace):
     fatura = Fatura.objects.create(
+        workspace=workspace,
         competencia="2026-11",
         banco_detectado="itau",
         status="revisao",
     )
 
-    def importar_falso(caminho, senha=None, cartao=None, hash_sha256=None, lembrar_senha=False):
+    def importar_falso(caminho, senha=None, cartao=None, hash_sha256=None, lembrar_senha=False, workspace=None):
         if senha != "certa":
             raise PdfProtegido("PDF protegido")
         return fatura
@@ -188,14 +189,15 @@ def test_fluxo_token_senha_errada_e_acerto(tmp_path, monkeypatch):
 
 
 @pytest.mark.django_db
-def test_reupload_com_senha_correta_nao_usa_atalho(monkeypatch):
+def test_reupload_com_senha_correta_nao_usa_atalho(monkeypatch, workspace):
     fatura = Fatura.objects.create(
+        workspace=workspace,
         competencia="2026-11",
         banco_detectado="itau",
         status="revisao",
     )
 
-    def importar_falso(caminho, senha=None, cartao=None, hash_sha256=None, lembrar_senha=False):
+    def importar_falso(caminho, senha=None, cartao=None, hash_sha256=None, lembrar_senha=False, workspace=None):
         if senha != "certa":
             raise PdfProtegido("PDF protegido")
         return fatura
@@ -297,7 +299,7 @@ def test_cancelar_remove_arquivo_temporario(monkeypatch):
 
 
 @pytest.mark.django_db
-def test_falha_na_importacao_remove_arquivo_criado(tmp_path, monkeypatch, settings):
+def test_falha_na_importacao_remove_arquivo_criado(tmp_path, monkeypatch, settings, workspace):
     settings.MEDIA_ROOT = tmp_path
 
     def extrair_falso(caminho, senha=None, on_banco_detectado=None):
@@ -314,16 +316,16 @@ def test_falha_na_importacao_remove_arquivo_criado(tmp_path, monkeypatch, settin
     caminho.write_bytes(b"pdf-falso")
 
     with pytest.raises(RuntimeError):
-        importar_pdf_de_caminho(caminho)
+        importar_pdf_de_caminho(caminho, workspace=workspace)
 
     assert not Fatura.objects.exists()
     assert list((tmp_path / "faturas").rglob("*.pdf")) == []
 
 
 @pytest.mark.django_db
-def test_cartao_selecionado_de_outro_banco_e_rejeitado(tmp_path, monkeypatch, settings):
+def test_cartao_selecionado_de_outro_banco_e_rejeitado(tmp_path, monkeypatch, settings, workspace):
     settings.MEDIA_ROOT = tmp_path
-    cartao = Cartao.objects.create(nome="Nubank", banco="nubank")
+    cartao = Cartao.objects.create(workspace=workspace, nome="Nubank", banco="nubank")
 
     def extrair_falso(caminho, senha=None, on_banco_detectado=None):
         return _fatura_extraida(), ItauParser()
@@ -333,26 +335,29 @@ def test_cartao_selecionado_de_outro_banco_e_rejeitado(tmp_path, monkeypatch, se
     caminho.write_bytes(b"pdf-falso")
 
     with pytest.raises(ErroImportacao, match="cartão selecionado"):
-        importar_pdf_de_caminho(caminho, cartao=cartao)
+        importar_pdf_de_caminho(caminho, cartao=cartao, workspace=workspace)
 
 
 @pytest.mark.django_db
-def test_contador_de_tentativas_expira_apos_quinze_minutos():
+def test_contador_de_tentativas_expira_apos_quinze_minutos(workspace):
     hash_arquivo = "a" * 64
-    assert views._reservar_tentativa_hash(hash_arquivo) == (1, False)
-    TentativaPdf.objects.filter(pk=hash_arquivo).update(
+    assert views._reservar_tentativa_hash(workspace, hash_arquivo) == (1, False)
+    TentativaPdf.objects.filter(workspace=workspace, hash_sha256=hash_arquivo).update(
         atualizado_em=timezone.now() - timedelta(minutes=16)
     )
-    assert views._reservar_tentativa_hash(hash_arquivo) == (1, False)
+    assert views._reservar_tentativa_hash(workspace, hash_arquivo) == (1, False)
 
 
 @pytest.mark.django_db
-def test_cooldown_bloqueia_novas_reservas():
+def test_cooldown_bloqueia_novas_reservas(workspace):
     hash_arquivo = "b" * 64
     for tentativa in range(1, views.MAX_TENTATIVAS_SENHA + 1):
-        assert views._reservar_tentativa_hash(hash_arquivo) == (tentativa, False)
-    views._marcar_cooldown_hash(hash_arquivo)
-    assert views._reservar_tentativa_hash(hash_arquivo) == (
+        assert views._reservar_tentativa_hash(workspace, hash_arquivo) == (
+            tentativa,
+            False,
+        )
+    views._marcar_cooldown_hash(workspace, hash_arquivo)
+    assert views._reservar_tentativa_hash(workspace, hash_arquivo) == (
         views.MAX_TENTATIVAS_SENHA,
         True,
     )

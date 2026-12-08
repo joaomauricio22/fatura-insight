@@ -12,9 +12,10 @@ from .utils import cliente_logado
 
 
 @pytest.mark.django_db(transaction=True)
-def test_excluir_fatura_remove_registros_e_pdf(tmp_path, settings):
+def test_excluir_fatura_remove_registros_e_pdf(tmp_path, settings, workspace):
     settings.MEDIA_ROOT = tmp_path
     fatura = Fatura.objects.create(
+        workspace=workspace,
         competencia="2026-11",
         banco_detectado="itau",
         valor_total=Decimal("100.00"),
@@ -44,10 +45,11 @@ def test_excluir_fatura_remove_registros_e_pdf(tmp_path, settings):
 
 
 @pytest.mark.django_db(transaction=True)
-def test_excluir_fatura_remove_pdf_legado(tmp_path, settings):
+def test_excluir_fatura_remove_pdf_legado(tmp_path, settings, workspace):
     settings.BASE_DIR = tmp_path
     settings.MEDIA_ROOT = tmp_path / "privado"
     fatura = Fatura.objects.create(
+        workspace=workspace,
         competencia="2026-11",
         banco_detectado="itau",
         arquivo="faturas/antigo.pdf",
@@ -65,16 +67,20 @@ def test_excluir_fatura_remove_pdf_legado(tmp_path, settings):
 
 
 @pytest.mark.django_db
-def test_excluir_fatura_nao_aceita_get(client):
-    fatura = Fatura.objects.create(competencia="2026-11", banco_detectado="itau")
+def test_excluir_fatura_nao_aceita_get(client, workspace):
+    fatura = Fatura.objects.create(
+        workspace=workspace, competencia="2026-11", banco_detectado="itau"
+    )
     resposta = client.get(reverse("excluir_fatura", args=[fatura.pk]))
     assert resposta.status_code == 405
     assert Fatura.objects.filter(pk=fatura.pk).exists()
 
 
 @pytest.mark.django_db
-def test_excluir_fatura_exige_csrf():
-    fatura = Fatura.objects.create(competencia="2026-11", banco_detectado="itau")
+def test_excluir_fatura_exige_csrf(workspace):
+    fatura = Fatura.objects.create(
+        workspace=workspace, competencia="2026-11", banco_detectado="itau"
+    )
     cliente = cliente_logado(enforce_csrf_checks=True)
 
     resposta = cliente.post(reverse("excluir_fatura", args=[fatura.pk]))
@@ -84,8 +90,9 @@ def test_excluir_fatura_exige_csrf():
 
 
 @pytest.mark.django_db
-def test_importar_mostra_faturas_e_botao_remover(client):
+def test_importar_mostra_faturas_e_botao_remover(client, workspace):
     fatura = Fatura.objects.create(
+        workspace=workspace,
         competencia="2026-11",
         banco_detectado="itau",
         valor_total=Decimal("100.00"),

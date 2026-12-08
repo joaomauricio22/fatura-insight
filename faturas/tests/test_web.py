@@ -17,9 +17,10 @@ from .utils import cliente_logado
 
 
 @pytest.fixture
-def fatura(db):
-    cartao = Cartao.objects.create(nome="Nubank", banco="nubank")
+def fatura(workspace):
+    cartao = Cartao.objects.create(workspace=workspace, nome="Nubank", banco="nubank")
     fatura = Fatura.objects.create(
+        workspace=workspace,
         cartao=cartao,
         competencia="2026-11",
         banco_detectado="nubank",
@@ -89,7 +90,7 @@ def test_paginas_principais_respondem(client, fatura):
 @pytest.mark.django_db
 def test_categorizar_lancamento(client, fatura):
     categoria = Categoria.objects.get(nome="Mercado")
-    pessoa = Pessoa.objects.create(nome="João")
+    pessoa = Pessoa.objects.create(workspace=fatura.workspace, nome="João")
     lancamento = fatura.lancamentos.first()
 
     resposta = client.post(
@@ -105,12 +106,13 @@ def test_categorizar_lancamento(client, fatura):
 
 
 @pytest.mark.django_db
-def test_categorizar_rateio_individual_nao_altera_outras_parcelas(client):
+def test_categorizar_rateio_individual_nao_altera_outras_parcelas(client, workspace):
     categoria_a = Categoria.objects.get(nome="Mercado")
     categoria_b = Categoria.objects.get(nome="Transporte")
-    joao = Pessoa.objects.create(nome="João", cor="#2563eb")
-    maria = Pessoa.objects.create(nome="Maria", cor="#db2777")
+    joao = Pessoa.objects.create(workspace=workspace, nome="João", cor="#2563eb")
+    maria = Pessoa.objects.create(workspace=workspace, nome="Maria", cor="#db2777")
     fatura = Fatura.objects.create(
+        workspace=workspace,
         competencia="2026-11",
         banco_detectado="itau",
         status="confirmada",
@@ -186,8 +188,6 @@ def test_categorizar_criando_regra(client, fatura):
         {"categoria": categoria.pk, "criar_regra": "1"},
     )
 
-    from faturas.models import Regra
-
     regra = Regra.objects.get(padrao="Mercado Teste")
     assert regra.categoria == categoria
 
@@ -215,8 +215,9 @@ def test_excluir_pagamento(client, fatura):
 
 
 @pytest.mark.django_db
-def test_fatura_sem_dados_de_juros_nao_quebra(client):
+def test_fatura_sem_dados_de_juros_nao_quebra(client, workspace):
     fatura = Fatura.objects.create(
+        workspace=workspace,
         competencia="2026-11",
         banco_detectado="nubank",
         status="confirmada",
@@ -226,8 +227,9 @@ def test_fatura_sem_dados_de_juros_nao_quebra(client):
 
 
 @pytest.mark.django_db
-def test_fatura_sem_total_nao_e_reconciliada(client):
+def test_fatura_sem_total_nao_e_reconciliada(client, workspace):
     fatura = Fatura.objects.create(
+        workspace=workspace,
         competencia="2026-11",
         banco_detectado="nubank",
         valor_total=None,
@@ -245,9 +247,10 @@ def test_fatura_sem_total_nao_e_reconciliada(client):
 
 
 @pytest.mark.django_db
-def test_pdf_so_e_baixado_com_token_valido(tmp_path, settings):
+def test_pdf_so_e_baixado_com_token_valido(tmp_path, settings, workspace):
     settings.MEDIA_ROOT = tmp_path
     fatura = Fatura.objects.create(
+        workspace=workspace,
         competencia="2026-11",
         banco_detectado="itau",
         valor_total=Decimal("100.00"),
@@ -268,10 +271,11 @@ def test_pdf_so_e_baixado_com_token_valido(tmp_path, settings):
 
 
 @pytest.mark.django_db
-def test_download_migra_pdf_do_local_antigo(tmp_path, settings):
+def test_download_migra_pdf_do_local_antigo(tmp_path, settings, workspace):
     settings.BASE_DIR = tmp_path
     settings.MEDIA_ROOT = tmp_path / "privado"
     fatura = Fatura.objects.create(
+        workspace=workspace,
         competencia="2026-11",
         banco_detectado="itau",
         valor_total=Decimal("100.00"),
@@ -293,8 +297,9 @@ def test_download_migra_pdf_do_local_antigo(tmp_path, settings):
 
 
 @pytest.mark.django_db
-def test_divergencia_por_secao_aparece_mesmo_com_total_correto(client):
+def test_divergencia_por_secao_aparece_mesmo_com_total_correto(client, workspace):
     fatura = Fatura.objects.create(
+        workspace=workspace,
         competencia="2026-11",
         banco_detectado="itau",
         valor_total=Decimal("100.00"),
@@ -331,8 +336,9 @@ def test_divergencia_por_secao_aparece_mesmo_com_total_correto(client):
 
 
 @pytest.mark.django_db
-def test_secoes_repetidas_do_mesmo_portador_sao_agregadas():
+def test_secoes_repetidas_do_mesmo_portador_sao_agregadas(workspace):
     fatura = Fatura.objects.create(
+        workspace=workspace,
         competencia="2026-11",
         banco_detectado="nubank",
         valor_total=Decimal("200.00"),
@@ -357,8 +363,9 @@ def test_secoes_repetidas_do_mesmo_portador_sao_agregadas():
 
 
 @pytest.mark.django_db
-def test_fatura_duplicada_nao_entra_nos_totais(client):
+def test_fatura_duplicada_nao_entra_nos_totais(client, workspace):
     fatura = Fatura.objects.create(
+        workspace=workspace,
         competencia="2026-11",
         banco_detectado="itau",
         status="duplicada",
@@ -377,9 +384,10 @@ def test_fatura_duplicada_nao_entra_nos_totais(client):
 
 
 @pytest.mark.django_db
-def test_barras_interativas_e_degrade_proporcional(client):
-    cartao = Cartao.objects.create(nome="Itaú", banco="itau")
+def test_barras_interativas_e_degrade_proporcional(client, workspace):
+    cartao = Cartao.objects.create(workspace=workspace, nome="Itaú", banco="itau")
     fatura = Fatura.objects.create(
+        workspace=workspace,
         competencia="2026-11",
         banco_detectado="itau",
         cartao=cartao,
@@ -390,8 +398,8 @@ def test_barras_interativas_e_degrade_proporcional(client):
     lazer = Categoria.objects.get(nome="Lazer")
     transporte = Categoria.objects.get(nome="Transporte")
     casa = Categoria.objects.get(nome="Casa")
-    joao = Pessoa.objects.create(nome="João", cor="#2563eb")
-    maria = Pessoa.objects.create(nome="Maria", cor="#db2777")
+    joao = Pessoa.objects.create(workspace=workspace, nome="João", cor="#2563eb")
+    maria = Pessoa.objects.create(workspace=workspace, nome="Maria", cor="#db2777")
 
     for estabelecimento, valor, categoria, pessoa in (
         ("Mercado grande", Decimal("300.00"), mercado, joao),
@@ -431,9 +439,10 @@ def test_barras_interativas_e_degrade_proporcional(client):
 
 
 @pytest.mark.django_db
-def test_painel_nao_conta_pagamentos_como_gastos_da_pessoa(client):
-    pessoa = Pessoa.objects.create(nome="João", cor="#2563eb")
+def test_painel_nao_conta_pagamentos_como_gastos_da_pessoa(client, workspace):
+    pessoa = Pessoa.objects.create(workspace=workspace, nome="João", cor="#2563eb")
     fatura = Fatura.objects.create(
+        workspace=workspace,
         competencia="2026-11",
         banco_detectado="itau",
         status="confirmada",
@@ -459,13 +468,15 @@ def test_painel_nao_conta_pagamentos_como_gastos_da_pessoa(client):
 
 
 @pytest.mark.django_db
-def test_filtros_de_escopo_status_e_somente_gastos(client):
+def test_filtros_de_escopo_status_e_somente_gastos(client, workspace):
     confirmada = Fatura.objects.create(
+        workspace=workspace,
         competencia="2026-11",
         banco_detectado="itau",
         status="confirmada",
     )
     revisao = Fatura.objects.create(
+        workspace=workspace,
         competencia="2026-10",
         banco_detectado="itau",
         status="revisao",
@@ -504,9 +515,10 @@ def test_filtros_de_escopo_status_e_somente_gastos(client):
 
 
 @pytest.mark.django_db
-def test_barras_de_fatura_duplicada_nao_tem_link(client):
+def test_barras_de_fatura_duplicada_nao_tem_link(client, workspace):
     categoria = Categoria.objects.get(nome="Mercado")
     fatura = Fatura.objects.create(
+        workspace=workspace,
         competencia="2026-11",
         banco_detectado="itau",
         status="duplicada",
@@ -530,14 +542,16 @@ def test_barras_de_fatura_duplicada_nao_tem_link(client):
 
 
 @pytest.mark.django_db
-def test_filtro_de_fatura_nos_lancamentos(client):
-    cartao = Cartao.objects.create(nome="Itaú", banco="itau")
+def test_filtro_de_fatura_nos_lancamentos(client, workspace):
+    cartao = Cartao.objects.create(workspace=workspace, nome="Itaú", banco="itau")
     fatura_1 = Fatura.objects.create(
+        workspace=workspace,
         competencia="2026-10",
         banco_detectado="itau",
         cartao=cartao,
     )
     fatura_2 = Fatura.objects.create(
+        workspace=workspace,
         competencia="2026-11",
         banco_detectado="itau",
         cartao=cartao,
@@ -560,8 +574,10 @@ def test_filtro_de_fatura_nos_lancamentos(client):
 
 
 @pytest.mark.django_db
-def test_lancamento_novo_recebe_rateio_automatico():
-    fatura = Fatura.objects.create(competencia="2026-11", banco_detectado="itau")
+def test_lancamento_novo_recebe_rateio_automatico(workspace):
+    fatura = Fatura.objects.create(
+        workspace=workspace, competencia="2026-11", banco_detectado="itau"
+    )
     lancamento = Lancamento.objects.create(
         fatura=fatura,
         estabelecimento="Compra",
@@ -572,17 +588,21 @@ def test_lancamento_novo_recebe_rateio_automatico():
 
 
 @pytest.mark.django_db
-def test_competencia_invalida_e_rejeitada_pelo_modelo():
+def test_competencia_invalida_e_rejeitada_pelo_modelo(workspace):
     from django.core.exceptions import ValidationError
 
-    fatura = Fatura.objects.create(competencia="invalida", banco_detectado="itau")
+    fatura = Fatura.objects.create(
+        workspace=workspace, competencia="invalida", banco_detectado="itau"
+    )
     with pytest.raises(ValidationError):
         fatura.full_clean()
 
 
 @pytest.mark.django_db
-def test_rateio_principal_acompanha_valor_e_e_recriado_se_removido():
-    fatura = Fatura.objects.create(competencia="2026-11", banco_detectado="itau")
+def test_rateio_principal_acompanha_valor_e_e_recriado_se_removido(workspace):
+    fatura = Fatura.objects.create(
+        workspace=workspace, competencia="2026-11", banco_detectado="itau"
+    )
     lancamento = Lancamento.objects.create(
         fatura=fatura,
         estabelecimento="Compra",
@@ -602,12 +622,14 @@ def test_rateio_principal_acompanha_valor_e_e_recriado_se_removido():
 
 
 @pytest.mark.django_db
-def test_filtros_categoria_e_pessoa_usam_o_mesmo_rateio(client):
+def test_filtros_categoria_e_pessoa_usam_o_mesmo_rateio(client, workspace):
     categoria_a = Categoria.objects.get(nome="Mercado")
     categoria_b = Categoria.objects.get(nome="Lazer")
-    joao = Pessoa.objects.create(nome="João", cor="#2563eb")
-    maria = Pessoa.objects.create(nome="Maria", cor="#db2777")
-    fatura = Fatura.objects.create(competencia="2026-11", banco_detectado="itau")
+    joao = Pessoa.objects.create(workspace=workspace, nome="João", cor="#2563eb")
+    maria = Pessoa.objects.create(workspace=workspace, nome="Maria", cor="#db2777")
+    fatura = Fatura.objects.create(
+        workspace=workspace, competencia="2026-11", banco_detectado="itau"
+    )
     lancamento = Lancamento.objects.create(
         fatura=fatura,
         estabelecimento="Compra dividida",
@@ -655,10 +677,12 @@ def test_filtros_categoria_e_pessoa_usam_o_mesmo_rateio(client):
 
 
 @pytest.mark.django_db
-def test_lista_lancamentos_mostra_parcelas_sem_classificacao(client):
+def test_lista_lancamentos_mostra_parcelas_sem_classificacao(client, workspace):
     categoria = Categoria.objects.get(nome="Mercado")
-    pessoa = Pessoa.objects.create(nome="João", cor="#2563eb")
-    fatura = Fatura.objects.create(competencia="2026-11", banco_detectado="itau")
+    pessoa = Pessoa.objects.create(workspace=workspace, nome="João", cor="#2563eb")
+    fatura = Fatura.objects.create(
+        workspace=workspace, competencia="2026-11", banco_detectado="itau"
+    )
     lancamento = Lancamento.objects.create(
         fatura=fatura,
         estabelecimento="Compra parcialmente classificada",
@@ -689,8 +713,10 @@ def test_filtro_de_tipo_invalido_mostra_erro(client):
 
 
 @pytest.mark.django_db
-def test_remover_lancamento_com_id_invalido_nao_quebra(client):
-    fatura = Fatura.objects.create(competencia="2026-11", banco_detectado="itau")
+def test_remover_lancamento_com_id_invalido_nao_quebra(client, workspace):
+    fatura = Fatura.objects.create(
+        workspace=workspace, competencia="2026-11", banco_detectado="itau"
+    )
     resposta = client.post(
         reverse("revisar_fatura", args=[fatura.pk]),
         {"acao": "excluir_lancamento", "lancamento": "abc"},
@@ -699,10 +725,10 @@ def test_remover_lancamento_com_id_invalido_nao_quebra(client):
 
 
 @pytest.mark.django_db
-def test_confirmacoes_escapam_nomes_com_aspas(client):
-    Categoria.objects.create(nome="D'Água", cor="#2563eb")
-    Pessoa.objects.create(nome="D'Água", cor="#2563eb")
-    Fatura.objects.create(competencia="d'água", banco_detectado="itau")
+def test_confirmacoes_escapam_nomes_com_aspas(client, workspace):
+    Categoria.objects.create(workspace=workspace, nome="D'Água", cor="#2563eb")
+    Pessoa.objects.create(workspace=workspace, nome="D'Água", cor="#2563eb")
+    Fatura.objects.create(workspace=workspace, competencia="d'água", banco_detectado="itau")
 
     for url in (reverse("categorias"), reverse("pessoas"), reverse("importar")):
         resposta = client.get(url)
@@ -711,26 +737,30 @@ def test_confirmacoes_escapam_nomes_com_aspas(client):
 
 
 @pytest.mark.django_db
-def test_filtro_de_cartao_ou_banco_nos_lancamentos(client):
-    cartao_itau = Cartao.objects.create(nome="Itaú Platinum", banco="itau", final="4362")
-    cartao_nu = Cartao.objects.create(nome="Nubank", banco="nubank", final="1234")
+def test_filtro_de_cartao_ou_banco_nos_lancamentos(client, workspace):
+    cartao_itau = Cartao.objects.create(workspace=workspace, nome="Itaú Platinum", banco="itau", final="4362")
+    cartao_nu = Cartao.objects.create(workspace=workspace, nome="Nubank", banco="nubank", final="1234")
     fatura_itau = Fatura.objects.create(
+        workspace=workspace,
         competencia="2026-11",
         banco_detectado="itau",
         cartao=cartao_itau,
     )
     fatura_nu = Fatura.objects.create(
+        workspace=workspace,
         competencia="2026-11",
         banco_detectado="nubank",
         cartao=cartao_nu,
     )
-    cartao_itau_2 = Cartao.objects.create(nome="Itaú Latam", banco="itau", final="1111")
+    cartao_itau_2 = Cartao.objects.create(workspace=workspace, nome="Itaú Latam", banco="itau", final="1111")
     fatura_itau_2 = Fatura.objects.create(
+        workspace=workspace,
         competencia="2026-10",
         banco_detectado="itau",
         cartao=cartao_itau_2,
     )
     fatura_sem_cartao = Fatura.objects.create(
+        workspace=workspace,
         competencia="2026-09",
         banco_detectado="itau",
     )
@@ -786,8 +816,10 @@ def test_filtro_de_cartao_ou_banco_nos_lancamentos(client):
 
 
 @pytest.mark.django_db
-def test_filtro_invalido_nao_ignora_parametro(client):
-    fatura = Fatura.objects.create(competencia="2026-11", banco_detectado="itau")
+def test_filtro_invalido_nao_ignora_parametro(client, workspace):
+    fatura = Fatura.objects.create(
+        workspace=workspace, competencia="2026-11", banco_detectado="itau"
+    )
     Lancamento.objects.create(
         fatura=fatura,
         estabelecimento="Compra visível sem filtro",
@@ -802,8 +834,9 @@ def test_filtro_invalido_nao_ignora_parametro(client):
 
 
 @pytest.mark.django_db
-def test_fatura_duplicada_nao_pode_ser_reativada(client):
+def test_fatura_duplicada_nao_pode_ser_reativada(client, workspace):
     fatura = Fatura.objects.create(
+        workspace=workspace,
         competencia="2026-11",
         banco_detectado="itau",
         status="duplicada",
@@ -825,13 +858,15 @@ def test_fatura_duplicada_nao_pode_ser_reativada(client):
 
 
 @pytest.mark.django_db
-def test_excluir_lancamento_nao_aceita_id_de_outra_fatura(client):
+def test_excluir_lancamento_nao_aceita_id_de_outra_fatura(client, workspace):
     fatura_a = Fatura.objects.create(
+        workspace=workspace,
         competencia="2026-10",
         banco_detectado="itau",
         status="revisao",
     )
     fatura_b = Fatura.objects.create(
+        workspace=workspace,
         competencia="2026-11",
         banco_detectado="itau",
         status="revisao",
@@ -852,8 +887,9 @@ def test_excluir_lancamento_nao_aceita_id_de_outra_fatura(client):
 
 
 @pytest.mark.django_db
-def test_fatura_duplicada_nao_aceita_pagamento_nem_categorizacao(client):
+def test_fatura_duplicada_nao_aceita_pagamento_nem_categorizacao(client, workspace):
     fatura = Fatura.objects.create(
+        workspace=workspace,
         competencia="2026-11",
         banco_detectado="itau",
         status="duplicada",
@@ -882,6 +918,7 @@ def test_fatura_duplicada_nao_aceita_pagamento_nem_categorizacao(client):
     assert rateio.categoria_id is None
 
     regra = Regra.objects.create(
+        workspace=workspace,
         padrao="Compra",
         categoria=categoria,
     )
@@ -891,8 +928,10 @@ def test_fatura_duplicada_nao_aceita_pagamento_nem_categorizacao(client):
 
 
 @pytest.mark.django_db
-def test_resolver_duplicadas_exige_confirmacao_e_nao_altera_sem_duplicatas():
-    fatura = Fatura.objects.create(competencia="2026-11", hash_sha256="unico")
+def test_resolver_duplicadas_exige_confirmacao_e_nao_altera_sem_duplicatas(workspace):
+    fatura = Fatura.objects.create(
+        workspace=workspace, competencia="2026-11", hash_sha256="unico"
+    )
 
     with pytest.raises(CommandError):
         call_command("resolver_faturas_duplicadas", manter="mais-nova")
@@ -909,8 +948,8 @@ def test_resolver_duplicadas_exige_confirmacao_e_nao_altera_sem_duplicatas():
 
 
 @pytest.mark.django_db
-def test_hash_duplicado_e_bloqueado_no_banco():
-    Fatura.objects.create(competencia="2026-11", hash_sha256="abc123")
+def test_hash_duplicado_e_bloqueado_no_banco(workspace):
+    Fatura.objects.create(workspace=workspace, competencia="2026-11", hash_sha256="abc123")
     with transaction.atomic():
         with pytest.raises(IntegrityError):
-            Fatura.objects.create(competencia="2026-12", hash_sha256="abc123")
+            Fatura.objects.create(workspace=workspace, competencia="2026-12", hash_sha256="abc123")

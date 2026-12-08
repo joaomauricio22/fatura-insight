@@ -31,16 +31,14 @@ def test_form_rejeita_cor_invalida():
     assert "cor" in form.errors
 
 
-@pytest.mark.django_db
-def test_nova_pessoa_recebe_cor_ainda_nao_usada():
-    Pessoa.objects.create(nome="Primeira", cor=CORES_PADRAO[0][1])
-    form = PessoaForm()
+def test_nova_pessoa_recebe_cor_ainda_nao_usada(workspace):
+    Pessoa.objects.create(workspace=workspace, nome="Primeira", cor=CORES_PADRAO[0][1])
+    form = PessoaForm(workspace=workspace)
     assert form.initial["cor"] == CORES_PADRAO[1][1]
 
 
-@pytest.mark.django_db
-def test_editar_pessoa_altera_nome_e_cor():
-    pessoa = Pessoa.objects.create(nome="João", cor="#2563eb")
+def test_editar_pessoa_altera_nome_e_cor(workspace):
+    pessoa = Pessoa.objects.create(workspace=workspace, nome="João", cor="#2563eb")
     cliente = _cliente()
 
     resposta = cliente.get(reverse("editar_pessoa", args=[pessoa.pk]))
@@ -60,10 +58,9 @@ def test_editar_pessoa_altera_nome_e_cor():
     assert pessoa.cor == "#db2777"
 
 
-@pytest.mark.django_db
-def test_editar_pessoa_rejeita_nome_duplicado():
-    Pessoa.objects.create(nome="Maria", cor="#2563eb")
-    pessoa = Pessoa.objects.create(nome="João", cor="#db2777")
+def test_editar_pessoa_rejeita_nome_duplicado(workspace):
+    Pessoa.objects.create(workspace=workspace, nome="Maria", cor="#2563eb")
+    pessoa = Pessoa.objects.create(workspace=workspace, nome="João", cor="#db2777")
     cliente = _cliente()
 
     resposta = cliente.post(
@@ -76,9 +73,8 @@ def test_editar_pessoa_rejeita_nome_duplicado():
     assert pessoa.nome == "João"
 
 
-@pytest.mark.django_db
-def test_pagina_pessoas_tem_paleta_e_link_de_edicao():
-    pessoa = Pessoa.objects.create(nome="João", cor="#2563eb")
+def test_pagina_pessoas_tem_paleta_e_link_de_edicao(workspace):
+    pessoa = Pessoa.objects.create(workspace=workspace, nome="João", cor="#2563eb")
     resposta = _cliente().get(reverse("pessoas"))
 
     assert resposta.status_code == 200

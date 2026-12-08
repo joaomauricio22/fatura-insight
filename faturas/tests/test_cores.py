@@ -20,14 +20,16 @@ def test_categoria_form_rejeita_cor_invalida():
     assert "cor" in form.errors
 
 
-def test_nova_categoria_recebe_cor_ainda_nao_usada():
-    Categoria.objects.create(nome="Primeira", cor=CORES_PADRAO[0][1])
-    usadas = set(Categoria.objects.values_list("cor", flat=True))
+def test_nova_categoria_recebe_cor_ainda_nao_usada(workspace):
+    Categoria.objects.create(workspace=workspace, nome="Primeira", cor=CORES_PADRAO[0][1])
+    usadas = set(
+        Categoria.objects.filter(workspace=workspace).values_list("cor", flat=True)
+    )
     esperada = next(
         (cor for _, cor in CORES_PADRAO if cor not in usadas),
         "#475569",
     )
-    form = CategoriaForm()
+    form = CategoriaForm(workspace=workspace)
     assert form.initial["cor"] == esperada
 
 

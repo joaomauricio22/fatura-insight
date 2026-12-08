@@ -12,7 +12,7 @@ from django.conf import settings
 from django.core.files.base import ContentFile
 from django.db import IntegrityError, transaction
 
-from ..models import Cartao, Fatura, Lancamento, Pessoa, Regra
+from ..models import Cartao, Fatura, Lancamento, Pessoa, Regra, Workspace
 from ..parsers import extrair
 from ..parsers.base import ErroImportacao, PdfProtegido
 from .arquivos import remover_arquivo_fatura
@@ -82,8 +82,10 @@ def _titulo(nome: str) -> str:
     )
 
 
-def _cartao_padrao(extraida, cartao: Cartao | None) -> Cartao:
+def _cartao_padrao(extraida, cartao: Cartao | None, workspace: Workspace) -> Cartao:
     if cartao is not None:
+        if cartao.workspace_id != workspace.id:
+            raise ErroImportacao("O cartão selecionado não pertence a este espaço.")
         if cartao.banco != extraida.banco:
             raise ErroImportacao(
                 f"O cartão selecionado é do {cartao.get_banco_display()}, "
@@ -91,7 +93,9 @@ def _cartao_padrao(extraida, cartao: Cartao | None) -> Cartao:
             )
         return cartao
 
-    candidatos = Cartao.objects.filter(banco=extraida.banco, ativo=True)
+    candidatos = Cartao.objects.filter(
+        workspace=workspace, banco=extraida.banco, ativo=True
+    )
     finais = {
         item.final_cartao
         for item in extraida.lancamentos
@@ -105,6 +109,7 @@ def _cartao_padrao(extraida, cartao: Cartao | None) -> Cartao:
 
     nome = dict(Cartao.BANCOS).get(extraida.banco, "Cartão")
     return Cartao.objects.create(
+        workspace=workspace,
         nome=nome,
         banco=extraida.banco,
         bandeira=extraida.bandeira or "",
@@ -112,25 +117,27 @@ def _cartao_padrao(extraida, cartao: Cartao | None) -> Cartao:
     )
 
 
-def _garantir_pessoa_titular(extraida, cartao: Cartao) -> None:
-    if not extraida.titular or Pessoa.objects.exists():
+def _garantir_pessoa_titular(extraida, cartao: Cartao, workspace: Workspace) -> None:
+    if not extraida.titular or Pessoa.objects.filter(workspace=workspace).exists():
         return
-    pessoa = Pessoa.objects.create(nome=_titulo(extraida.titular))
+    pessoa = Pessoa.objects.create(workspace=workspace, nome=_titulo(extraida.titular))
     if not cartao.pessoa_padrao_id:
         cartao.pessoa_padrao = pessoa
         cartao.save(update_fields=["pessoa_padrao"])
 
 
-def _candidatas_senha(senha: str | None, cartao: Cartao | None) -> list[str | None]:
+def _candidatas_senha(
+    senha: str | None, cartao: Cartao | None, workspace: Workspace
+) -> list[str | None]:
     if senha:
         return [senha]
 
     candidatas: list[str | None] = [None]
     if cartao is not None:
-        salva = obter_senha_banco(cartao.banco)
+        salva = obter_senha_banco(workspace, cartao.banco)
         if salva:
             candidatas.append(salva)
-    candidatas.extend(senha for _, senha in obter_senhas_salvas())
+    candidatas.extend(senha for _, senha in obter_senhas_salvas(workspace))
 
     # Remove duplicatas sem alterar a ordem (None primeiro).
     vistas: set[str | None] = set()
@@ -146,13 +153,14 @@ def _extrair_com_senhas(
     caminho: Path,
     senha: str | None,
     cartao: Cartao | None,
+    workspace: Workspace,
     lembrar_senha: bool,
 ):
     ultimo_erro: PdfProtegido | None = None
-    for candidata in _candidatas_senha(senha, cartao):
+    for candidata in _candidatas_senha(senha, cartao, workspace):
         def on_banco_detectado(banco: str, senha_usada=candidata) -> None:
             if lembrar_senha and senha_usada:
-                salvar_senha_banco(banco, senha_usada)
+                salvar_senha_banco(workspace, banco, senha_usada)
 
         try:
             return extrair(
@@ -175,6 +183,7 @@ def importar_pdf(
     senha: str | None = None,
     cartao: Cartao | None = None,
     lembrar_senha: bool = False,
+    workspace: Workspace | None = None,
 ) -> Fatura:
     """Compatibilidade para importação direta de um arquivo enviado."""
     caminho, _, hash_arquivo = salvar_pdf_temporario(arquivo)
@@ -185,6 +194,7 @@ def importar_pdf(
             cartao=cartao,
             hash_sha256=hash_arquivo,
             lembrar_senha=lembrar_senha,
+            workspace=workspace,
         )
     finally:
         _apagar_arquivo(caminho)
@@ -196,15 +206,20 @@ def importar_pdf_de_caminho(
     cartao: Cartao | None = None,
     hash_sha256: str | None = None,
     lembrar_senha: bool = False,
+    workspace: Workspace | None = None,
 ) -> Fatura:
     """Importa um PDF já salvo temporariamente (fluxo com token)."""
+    if workspace is None:
+        raise ErroImportacao("Workspace obrigatório para importar uma fatura.")
     caminho = Path(caminho)
     conteudo = caminho.read_bytes()
     if not conteudo:
         raise ErroImportacao("O arquivo enviado está vazio.")
 
     hash_arquivo = hash_sha256 or hashlib.sha256(conteudo).hexdigest()
-    existente = Fatura.objects.filter(hash_sha256=hash_arquivo).first()
+    existente = Fatura.objects.filter(
+        workspace=workspace, hash_sha256=hash_arquivo
+    ).first()
     if existente is not None:
         raise FaturaDuplicada(existente)
 
@@ -212,6 +227,7 @@ def importar_pdf_de_caminho(
         caminho,
         senha=senha,
         cartao=cartao,
+        workspace=workspace,
         lembrar_senha=lembrar_senha,
     )
     try:
@@ -221,9 +237,12 @@ def importar_pdf_de_caminho(
             conteudo,
             hash_arquivo,
             cartao,
+            workspace,
         )
     except IntegrityError as exc:
-        existente = Fatura.objects.filter(hash_sha256=hash_arquivo).first()
+        existente = Fatura.objects.filter(
+            workspace=workspace, hash_sha256=hash_arquivo
+        ).first()
         if existente is not None:
             raise FaturaDuplicada(existente) from exc
         raise
@@ -236,9 +255,10 @@ def _persistir_importacao(
     conteudo: bytes,
     hash_arquivo: str,
     cartao: Cartao | None,
+    workspace: Workspace,
 ) -> Fatura:
-    cartao = _cartao_padrao(extraida, cartao)
-    _garantir_pessoa_titular(extraida, cartao)
+    cartao = _cartao_padrao(extraida, cartao, workspace)
+    _garantir_pessoa_titular(extraida, cartao, workspace)
 
     competencia = extraida.competencia or (
         extraida.data_vencimento.strftime("%Y-%m")
@@ -247,6 +267,7 @@ def _persistir_importacao(
     )
 
     fatura = Fatura(
+        workspace=workspace,
         cartao=cartao,
         competencia=competencia,
         hash_sha256=hash_arquivo,
@@ -333,7 +354,9 @@ def _registrar_lancamentos(fatura: Fatura, extraida, cartao: Cartao) -> None:
         lancamentos.append(lancamento)
 
     regras = list(
-        Regra.objects.filter(ativo=True).select_related("categoria", "pessoa")
+        Regra.objects.filter(
+            workspace_id=fatura.workspace_id, ativo=True
+        ).select_related("categoria", "pessoa")
     )
     for lancamento in lancamentos:
         aplicar_regras(lancamento, regras)
@@ -348,8 +371,10 @@ def _registrar_lancamentos(fatura: Fatura, extraida, cartao: Cartao) -> None:
 
 
 @transaction.atomic
-def excluir_fatura(fatura: Fatura) -> None:
+def excluir_fatura(fatura: Fatura, workspace: Workspace | None = None) -> None:
     """Remove a fatura e seus registros; apaga o PDF após o commit."""
+    if workspace is not None and fatura.workspace_id != workspace.id:
+        raise ErroImportacao("A fatura não pertence a este espaço.")
     arquivo = fatura.arquivo
     fatura.delete()
     if not arquivo:

@@ -38,12 +38,12 @@ def test_parse_do_pdf_real():
 
 
 @pytest.mark.django_db
-def test_importacao_do_pdf_real(tmp_path):
+def test_importacao_do_pdf_real(tmp_path, workspace):
     with override_settings(MEDIA_ROOT=tmp_path):
         arquivo = SimpleUploadedFile(
             "nubank.pdf", PDF.read_bytes(), content_type="application/pdf"
         )
-        fatura = importar_pdf(arquivo)
+        fatura = importar_pdf(arquivo, workspace=workspace)
 
         assert fatura.pk is not None
         assert fatura.banco_detectado == "nubank"
@@ -54,9 +54,9 @@ def test_importacao_do_pdf_real(tmp_path):
 
 
 @pytest.mark.django_db
-def test_importacao_duplicada_e_bloqueada(tmp_path):
+def test_importacao_duplicada_e_bloqueada(tmp_path, workspace):
     with override_settings(MEDIA_ROOT=tmp_path):
         conteudo = PDF.read_bytes()
-        importar_pdf(SimpleUploadedFile("nubank.pdf", conteudo))
+        importar_pdf(SimpleUploadedFile("nubank.pdf", conteudo), workspace=workspace)
         with pytest.raises(FaturaDuplicada):
-            importar_pdf(SimpleUploadedFile("nubank-copia.pdf", conteudo))
+            importar_pdf(SimpleUploadedFile("nubank-copia.pdf", conteudo), workspace=workspace)

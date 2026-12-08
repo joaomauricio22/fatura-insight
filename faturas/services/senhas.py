@@ -1,4 +1,4 @@
-"""Armazenamento local e criptografado de senhas de PDF por banco."""
+"""Armazenamento local e criptografado de senhas de PDF por banco e workspace."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from cryptography.fernet import Fernet, InvalidToken
 from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
 
-from ..models import Cartao, SenhaBanco
+from ..models import Cartao, SenhaBanco, Workspace
 
 
 def _chave_fernet() -> bytes:
@@ -64,18 +64,19 @@ def _chave_fernet() -> bytes:
     return chave
 
 
-def salvar_senha_banco(banco: str, senha: str | None) -> None:
+def salvar_senha_banco(workspace: Workspace, banco: str, senha: str | None) -> None:
     if not senha:
         return
     token = Fernet(_chave_fernet()).encrypt(senha.encode("utf-8"))
     SenhaBanco.objects.update_or_create(
+        workspace=workspace,
         banco=banco,
         defaults={"senha_criptografada": token},
     )
 
 
-def obter_senha_banco(banco: str) -> str | None:
-    registro = SenhaBanco.objects.filter(banco=banco).first()
+def obter_senha_banco(workspace: Workspace, banco: str) -> str | None:
+    registro = SenhaBanco.objects.filter(workspace=workspace, banco=banco).first()
     if registro is None:
         return None
     try:
@@ -86,12 +87,12 @@ def obter_senha_banco(banco: str) -> str | None:
         return None
 
 
-def obter_senhas_salvas() -> list[tuple[str, str]]:
+def obter_senhas_salvas(workspace: Workspace) -> list[tuple[str, str]]:
     """Devolve ``(banco, senha)`` sem nunca expor os valores na interface."""
     senhas: list[tuple[str, str]] = []
     try:
-        for registro in SenhaBanco.objects.all():
-            senha = obter_senha_banco(registro.banco)
+        for registro in SenhaBanco.objects.filter(workspace=workspace):
+            senha = obter_senha_banco(workspace, registro.banco)
             if senha:
                 senhas.append((registro.banco, senha))
     except ImproperlyConfigured:
@@ -99,17 +100,17 @@ def obter_senhas_salvas() -> list[tuple[str, str]]:
     return senhas
 
 
-def listar_bancos_com_senha() -> list[dict[str, object]]:
+def listar_bancos_com_senha(workspace: Workspace) -> list[dict[str, object]]:
     labels = dict(Cartao.BANCOS)
     try:
         return [
             {
                 "banco": registro.banco,
                 "nome": labels.get(registro.banco, registro.banco),
-                "valida": obter_senha_banco(registro.banco) is not None,
+                "valida": obter_senha_banco(workspace, registro.banco) is not None,
                 "erro_chave": False,
             }
-            for registro in SenhaBanco.objects.all()
+            for registro in SenhaBanco.objects.filter(workspace=workspace)
         ]
     except ImproperlyConfigured:
         return [
@@ -119,9 +120,9 @@ def listar_bancos_com_senha() -> list[dict[str, object]]:
                 "valida": False,
                 "erro_chave": True,
             }
-            for registro in SenhaBanco.objects.all()
+            for registro in SenhaBanco.objects.filter(workspace=workspace)
         ]
 
 
-def esquecer_senha_banco(banco: str) -> None:
-    SenhaBanco.objects.filter(banco=banco).delete()
+def esquecer_senha_banco(workspace: Workspace, banco: str) -> None:
+    SenhaBanco.objects.filter(workspace=workspace, banco=banco).delete()

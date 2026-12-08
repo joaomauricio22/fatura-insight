@@ -36,6 +36,38 @@ def _widget_cor():
     )
 
 
+class WorkspaceFormMixin:
+    """Recebe o workspace, filtra chaves estrangeiras e atribui o dono em saves.
+
+    Formulários que o usam devem definir ``campos_workspace`` com os campos que
+    apontam para cadastros escopados por workspace.
+    """
+
+    campos_workspace: tuple[str, ...] = ()
+
+    def __init__(self, *args, workspace=None, **kwargs):
+        self.workspace = workspace
+        super().__init__(*args, **kwargs)
+        self._filtrar_querysets()
+
+    def _filtrar_querysets(self):
+        if self.workspace is None:
+            return
+        for campo in self.campos_workspace:
+            field = self.fields.get(campo)
+            if field is not None and hasattr(field, "queryset"):
+                field.queryset = field.queryset.filter(workspace=self.workspace)
+
+    def save(self, commit=True):
+        obj = super().save(commit=False)
+        if self.workspace is not None and not obj.pk:
+            obj.workspace = self.workspace
+        if commit:
+            obj.save()
+            self._save_m2m()
+        return obj
+
+
 class CorFormMixin:
     """Validação e sugestão de cor compartilhadas por pessoas e categorias."""
 
@@ -43,9 +75,11 @@ class CorFormMixin:
         super().__init__(*args, **kwargs)
         if not self.instance.pk:
             modelo = self._meta.model
-            usadas = {
-                cor.lower() for cor in modelo.objects.values_list("cor", flat=True)
-            }
+            queryset = modelo.objects.all()
+            workspace = getattr(self, "workspace", None)
+            if workspace is not None:
+                queryset = queryset.filter(workspace=workspace)
+            usadas = {cor.lower() for cor in queryset.values_list("cor", flat=True)}
             self.initial["cor"] = next(
                 (cor for _, cor in CORES_PADRAO if cor not in usadas),
                 "#475569",
@@ -60,6 +94,25 @@ class CorFormMixin:
                 "Informe uma cor hexadecimal com 6 dígitos, por exemplo #2563eb."
             )
         return valor.lower()
+
+
+class NomeUnicoMixin:
+    """Valida que o nome seja único dentro do workspace (UniqueConstraint)."""
+
+    def clean_nome(self):
+        nome = self.cleaned_data.get("nome", "").strip()
+        if not nome:
+            raise forms.ValidationError("Informe um nome.")
+        workspace = getattr(self, "workspace", None)
+        if workspace is None:
+            return nome
+        modelo = self._meta.model
+        queryset = modelo.objects.filter(workspace=workspace, nome=nome)
+        if self.instance.pk:
+            queryset = queryset.exclude(pk=self.instance.pk)
+        if queryset.exists():
+            raise forms.ValidationError("Já existe um registro com este nome.")
+        return nome
 
 
 class ImportarFaturaForm(forms.Form):
@@ -86,6 +139,13 @@ class ImportarFaturaForm(forms.Form):
         help_text="A senha fica criptografada neste computador e não é exibida.",
     )
 
+    def __init__(self, *args, workspace=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        if workspace is not None:
+            self.fields["cartao"].queryset = Cartao.objects.filter(
+                workspace=workspace, ativo=True
+            )
+
     def clean_arquivo(self):
         arquivo = self.cleaned_data["arquivo"]
         if not arquivo.name.lower().endswith(".pdf"):
@@ -110,7 +170,9 @@ class SenhaPdfForm(forms.Form):
     )
 
 
-class FaturaCabecalhoForm(forms.ModelForm):
+class FaturaCabecalhoForm(WorkspaceFormMixin, forms.ModelForm):
+    campos_workspace = ("cartao",)
+
     class Meta:
         model = Fatura
         fields = [
@@ -157,27 +219,31 @@ class PagamentoForm(forms.ModelForm):
             self.initial["data"] = timezone.localdate()
 
 
-class CategoriaForm(CorFormMixin, forms.ModelForm):
+class CategoriaForm(WorkspaceFormMixin, NomeUnicoMixin, CorFormMixin, forms.ModelForm):
     class Meta:
         model = Categoria
         fields = ["nome", "cor", "essencial"]
         widgets = {"cor": _widget_cor()}
 
 
-class PessoaForm(CorFormMixin, forms.ModelForm):
+class PessoaForm(WorkspaceFormMixin, NomeUnicoMixin, CorFormMixin, forms.ModelForm):
     class Meta:
         model = Pessoa
         fields = ["nome", "cor"]
         widgets = {"cor": _widget_cor()}
 
 
-class CartaoForm(forms.ModelForm):
+class CartaoForm(WorkspaceFormMixin, forms.ModelForm):
+    campos_workspace = ("pessoa_padrao",)
+
     class Meta:
         model = Cartao
         fields = ["nome", "banco", "bandeira", "final", "titular", "pessoa_padrao", "ativo"]
 
 
-class RegraForm(forms.ModelForm):
+class RegraForm(WorkspaceFormMixin, forms.ModelForm):
+    campos_workspace = ("categoria", "pessoa", "cartao")
+
     class Meta:
         model = Regra
         fields = [

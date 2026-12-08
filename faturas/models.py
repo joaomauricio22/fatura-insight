@@ -5,6 +5,7 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 from uuid import uuid4
 
+from django.conf import settings
 from django.core.validators import RegexValidator
 from django.db import models
 from django.db.models import Q, Sum
@@ -16,13 +17,83 @@ from .domain.valores import MESES_NOME, formatar_moeda
 ZERO = Decimal("0")
 
 
+class Workspace(models.Model):
+    """Espaço financeiro privado que agrupa todos os dados de um usuário."""
+
+    nome = models.CharField("nome", max_length=120)
+    criado_em = models.DateTimeField(auto_now_add=True)
+    ativo = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ["nome"]
+        verbose_name = "workspace"
+        verbose_name_plural = "workspaces"
+
+    def __str__(self) -> str:
+        return self.nome
+
+
+class WorkspaceMembership(models.Model):
+    """Relaciona usuários aos espaços de trabalho, com papel e permissões."""
+
+    PAPEIS = [
+        ("owner", "Dono"),
+        ("admin", "Administrador"),
+        ("member", "Membro"),
+        ("viewer", "Somente leitura"),
+    ]
+
+    workspace = models.ForeignKey(
+        Workspace,
+        on_delete=models.CASCADE,
+        related_name="membros",
+    )
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="workspaces",
+    )
+    papel = models.CharField(max_length=20, choices=PAPEIS, default="member")
+    criado_em = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["criado_em"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["workspace", "user"],
+                name="uniq_membro_workspace_usuario",
+            ),
+            models.UniqueConstraint(
+                fields=["workspace"],
+                condition=Q(papel="owner"),
+                name="uniq_workspace_um_dono",
+            ),
+        ]
+        verbose_name = "membro do workspace"
+        verbose_name_plural = "membros do workspace"
+
+    def __str__(self) -> str:
+        return f"{self.user} — {self.workspace}"
+
+
 class Pessoa(models.Model):
-    nome = models.CharField("nome", max_length=100, unique=True)
+    workspace = models.ForeignKey(
+        Workspace,
+        on_delete=models.CASCADE,
+        related_name="pessoas",
+    )
+    nome = models.CharField("nome", max_length=100)
     cor = models.CharField(max_length=7, default="#475569")
     criado_em = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         ordering = ["nome"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["workspace", "nome"],
+                name="uniq_pessoa_nome_workspace",
+            ),
+        ]
         verbose_name = "pessoa"
         verbose_name_plural = "pessoas"
 
@@ -31,13 +102,24 @@ class Pessoa(models.Model):
 
 
 class Categoria(models.Model):
-    nome = models.CharField("nome", max_length=100, unique=True)
+    workspace = models.ForeignKey(
+        Workspace,
+        on_delete=models.CASCADE,
+        related_name="categorias",
+    )
+    nome = models.CharField("nome", max_length=100)
     cor = models.CharField(max_length=7, default="#475569")
     essencial = models.BooleanField(default=False)
     criado_em = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         ordering = ["nome"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["workspace", "nome"],
+                name="uniq_categoria_nome_workspace",
+            ),
+        ]
         verbose_name = "categoria"
         verbose_name_plural = "categorias"
 
@@ -52,6 +134,11 @@ class Cartao(models.Model):
         ("outro", "Outro"),
     ]
 
+    workspace = models.ForeignKey(
+        Workspace,
+        on_delete=models.CASCADE,
+        related_name="cartoes",
+    )
     nome = models.CharField("nome", max_length=100)
     banco = models.CharField(max_length=20, choices=BANCOS, default="nubank")
     bandeira = models.CharField(max_length=20, blank=True)
@@ -80,13 +167,24 @@ class Cartao(models.Model):
 
 
 class SenhaBanco(models.Model):
-    """Senha de PDF protegido, guardada criptografada por banco."""
+    """Senha de PDF protegido, guardada criptografada por banco e workspace."""
 
-    banco = models.CharField(max_length=20, choices=Cartao.BANCOS, unique=True)
+    workspace = models.ForeignKey(
+        Workspace,
+        on_delete=models.CASCADE,
+        related_name="senhas",
+    )
+    banco = models.CharField(max_length=20, choices=Cartao.BANCOS)
     senha_criptografada = models.BinaryField()
     atualizado_em = models.DateTimeField(auto_now=True)
 
     class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["workspace", "banco"],
+                name="uniq_senha_banco_workspace",
+            ),
+        ]
         verbose_name = "senha de banco"
         verbose_name_plural = "senhas de bancos"
 
@@ -95,19 +193,36 @@ class SenhaBanco(models.Model):
 
 
 class TentativaPdf(models.Model):
-    """Controle persistente de tentativas de senha por hash do PDF."""
+    """Controle persistente de tentativas de senha por hash do PDF e workspace."""
 
-    hash_sha256 = models.CharField(max_length=64, primary_key=True)
+    workspace = models.ForeignKey(
+        Workspace,
+        on_delete=models.CASCADE,
+        related_name="tentativas_pdf",
+    )
+    hash_sha256 = models.CharField(max_length=64)
     tentativas = models.PositiveIntegerField(default=0)
     atualizado_em = models.DateTimeField(auto_now=True)
     bloqueado_ate = models.DateTimeField(null=True, blank=True)
 
     class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["workspace", "hash_sha256"],
+                name="uniq_tentativa_workspace_hash",
+            ),
+        ]
         verbose_name = "tentativa de PDF"
         verbose_name_plural = "tentativas de PDF"
 
     def __str__(self) -> str:
         return f"{self.hash_sha256[:12]}… ({self.tentativas})"
+
+
+def caminho_arquivo_fatura(instance, filename):
+    """Prefixo por workspace para isolar os PDFs e facilitar a exclusão."""
+    workspace_id = getattr(instance, "workspace_id", None) or "legado"
+    return f"faturas/ws-{workspace_id}/{timezone.now():%Y/%m}/{filename}"
 
 
 class Fatura(models.Model):
@@ -117,6 +232,11 @@ class Fatura(models.Model):
         ("duplicada", "Duplicada preservada"),
     ]
 
+    workspace = models.ForeignKey(
+        Workspace,
+        on_delete=models.CASCADE,
+        related_name="faturas",
+    )
     cartao = models.ForeignKey(
         Cartao,
         null=True,
@@ -136,7 +256,7 @@ class Fatura(models.Model):
             )
         ],
     )
-    arquivo = models.FileField(upload_to="faturas/%Y/%m/", blank=True)
+    arquivo = models.FileField(upload_to=caminho_arquivo_fatura, blank=True)
     hash_sha256 = models.CharField(max_length=64, blank=True, db_index=True)
     token_arquivo = models.UUIDField(default=uuid4, editable=False)
     banco_detectado = models.CharField(max_length=20, blank=True)
@@ -199,13 +319,19 @@ class Fatura(models.Model):
         ordering = ["-data_vencimento", "-criado_em"]
         constraints = [
             models.UniqueConstraint(
-                fields=["hash_sha256"],
+                fields=["workspace", "hash_sha256"],
                 condition=~models.Q(hash_sha256=""),
-                name="uniq_fatura_hash_nao_vazio",
+                name="uniq_fatura_hash_workspace",
             ),
             models.UniqueConstraint(
                 fields=["token_arquivo"],
                 name="uniq_fatura_token_arquivo",
+            ),
+        ]
+        indexes = [
+            models.Index(
+                fields=["workspace", "competencia"],
+                name="ix_fatura_ws_competencia",
             ),
         ]
         verbose_name = "fatura"
@@ -458,6 +584,11 @@ class Regra(models.Model):
         ("regex", "Expressão regular"),
     ]
 
+    workspace = models.ForeignKey(
+        Workspace,
+        on_delete=models.CASCADE,
+        related_name="regras",
+    )
     nome = models.CharField(max_length=100, blank=True)
     tipo = models.CharField(max_length=10, choices=TIPOS, default="contem")
     padrao = models.CharField("padrão", max_length=200)

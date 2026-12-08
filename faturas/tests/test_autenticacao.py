@@ -66,9 +66,10 @@ def test_admin_login_continua_publico():
     assert Client().get("/admin/login/").status_code == 200
 
 
-def test_download_de_pdf_exige_login(tmp_path, settings):
+def test_download_de_pdf_exige_login(tmp_path, settings, workspace):
     settings.MEDIA_ROOT = tmp_path
     fatura = Fatura.objects.create(
+        workspace=workspace,
         competencia="2026-11",
         banco_detectado="itau",
     )

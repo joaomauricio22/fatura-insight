@@ -1,11 +1,11 @@
-"""Aplicação de regras de categorização aprendidas."""
+"""Aplicação de regras de categorização aprendidas, escopadas por workspace."""
 
 from __future__ import annotations
 
 from django.db import transaction
 from django.utils import timezone
 
-from ..models import Fatura, Lancamento, Rateio, Regra
+from ..models import Fatura, Lancamento, Rateio, Regra, Workspace
 
 
 def _rateio_do_lancamento(lancamento: Lancamento) -> Rateio:
@@ -29,7 +29,10 @@ def aplicar_regras(
 
     if regras is None:
         regras = list(
-            Regra.objects.filter(ativo=True).select_related("categoria", "pessoa")
+            Regra.objects.filter(
+                workspace_id=lancamento.fatura.workspace_id,
+                ativo=True,
+            ).select_related("categoria", "pessoa")
         )
 
     with transaction.atomic():
@@ -68,10 +71,12 @@ def aplicar_regras(
         return alterado
 
 
-def aplicar_regras_em_lote() -> int:
-    """Aplica as regras a todos os lançamentos ainda sem categoria/pessoa."""
+def aplicar_regras_em_lote(workspace: Workspace) -> int:
+    """Aplica as regras a todos os lançamentos do workspace sem categoria/pessoa."""
     regras = list(
-        Regra.objects.filter(ativo=True).select_related("categoria", "pessoa")
+        Regra.objects.filter(workspace=workspace, ativo=True).select_related(
+            "categoria", "pessoa"
+        )
     )
     if not regras:
         return 0
@@ -79,6 +84,7 @@ def aplicar_regras_em_lote() -> int:
     lancamentos = (
         Lancamento.objects.exclude(tipo="pagamento")
         .exclude(fatura__status="duplicada")
+        .filter(fatura__workspace=workspace)
         .select_related("fatura")
         .prefetch_related("rateios")
     )

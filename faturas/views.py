@@ -35,6 +35,7 @@ from .forms import (
     SenhaPdfForm,
 )
 from .models import Cartao, Categoria, Fatura, Lancamento, Pagamento, Pessoa, Rateio, Regra, TentativaPdf
+from .middleware import workspace_atual
 from .parsers.base import ErroImportacao, PdfProtegido
 from .services.arquivos import abrir_arquivo_fatura
 from .services.categorizacao import aplicar_regras_em_lote
@@ -96,7 +97,7 @@ def _caminho_pdf_pendente(token: str):
     return Path(settings.BASE_DIR) / "dados" / "tmp" / f"{token}.pdf"
 
 
-def _reservar_tentativa_hash(hash_arquivo: str) -> tuple[int, bool]:
+def _reservar_tentativa_hash(workspace, hash_arquivo: str) -> tuple[int, bool]:
     """Incrementa no banco e devolve ``(tentativas, bloqueado)``.
 
     Reset de expiração e incremento ocorrem no mesmo ``UPDATE`` atômico para
@@ -104,9 +105,10 @@ def _reservar_tentativa_hash(hash_arquivo: str) -> tuple[int, bool]:
     """
     agora = timezone.now()
     limite = agora - timedelta(seconds=PRAZO_PDF_PENDENTE_SEGUNDOS)
+    filtro = {"workspace": workspace, "hash_sha256": hash_arquivo}
     with transaction.atomic():
-        TentativaPdf.objects.get_or_create(hash_sha256=hash_arquivo)
-        TentativaPdf.objects.filter(pk=hash_arquivo).update(
+        TentativaPdf.objects.get_or_create(**filtro)
+        TentativaPdf.objects.filter(**filtro).update(
             tentativas=Case(
                 When(bloqueado_ate__gt=agora, then=F("tentativas")),
                 When(atualizado_em__lt=limite, then=Value(1)),
@@ -121,19 +123,21 @@ def _reservar_tentativa_hash(hash_arquivo: str) -> tuple[int, bool]:
                 default=Value(None),
             ),
         )
-        objeto = TentativaPdf.objects.get(pk=hash_arquivo)
+        objeto = TentativaPdf.objects.get(**filtro)
         bloqueado = bool(objeto.bloqueado_ate and objeto.bloqueado_ate > agora)
         return objeto.tentativas, bloqueado
 
 
-def _marcar_cooldown_hash(hash_arquivo: str) -> None:
-    TentativaPdf.objects.filter(pk=hash_arquivo).update(
+def _marcar_cooldown_hash(workspace, hash_arquivo: str) -> None:
+    TentativaPdf.objects.filter(
+        workspace=workspace, hash_sha256=hash_arquivo
+    ).update(
         bloqueado_ate=timezone.now() + timedelta(seconds=PRAZO_PDF_PENDENTE_SEGUNDOS)
     )
 
 
-def _limpar_tentativas_hash(hash_arquivo: str) -> None:
-    TentativaPdf.objects.filter(pk=hash_arquivo).delete()
+def _limpar_tentativas_hash(workspace, hash_arquivo: str) -> None:
+    TentativaPdf.objects.filter(workspace=workspace, hash_sha256=hash_arquivo).delete()
 
 
 def _negar_alteracao_duplicada(request, fatura_id: int):
@@ -206,16 +210,22 @@ def _redirecionar_seguro(
 
 
 def dashboard(request):
-    sem_faturas = not Fatura.objects.exclude(status="duplicada").exists()
+    workspace = workspace_atual(request)
+    sem_faturas = not Fatura.objects.filter(workspace=workspace).exclude(
+        status="duplicada"
+    ).exists()
     faturas = list(
-        Fatura.objects.exclude(status="duplicada")
+        Fatura.objects.filter(workspace=workspace)
+        .exclude(status="duplicada")
         .select_related("cartao")
         .order_by("-data_vencimento", "-criado_em")[:12]
     )
     hoje = timezone.localdate()
     em_atraso = []
     candidatos_atraso = (
-        Fatura.objects.filter(status="confirmada", data_vencimento__lt=hoje)
+        Fatura.objects.filter(
+            workspace=workspace, status="confirmada", data_vencimento__lt=hoje
+        )
         .select_related("cartao")
         .annotate(
             valor_pago_resumo=Sum("pagamentos__valor"),
@@ -247,7 +257,7 @@ def dashboard(request):
 
     meses_disponiveis = [
         mes
-        for mes in Fatura.objects.filter(status="confirmada")
+        for mes in Fatura.objects.filter(workspace=workspace, status="confirmada")
         .exclude(competencia="")
         .values_list("competencia", flat=True)
         .distinct()
@@ -270,6 +280,7 @@ def dashboard(request):
 
     mes_anterior = _deslocar_competencia(mes_selecionado, -1)
     rateios = Rateio.objects.filter(
+        lancamento__fatura__workspace=workspace,
         lancamento__fatura__status="confirmada",
         lancamento__fatura__competencia=mes_selecionado,
     ).exclude(lancamento__tipo="pagamento")
@@ -292,6 +303,7 @@ def dashboard(request):
     total_gastos = rateios.aggregate(total=Sum("valor"))["total"] or ZERO
     total_anterior = (
         Rateio.objects.filter(
+            lancamento__fatura__workspace=workspace,
             lancamento__fatura__status="confirmada",
             lancamento__fatura__competencia=mes_anterior,
         )
@@ -320,6 +332,7 @@ def dashboard(request):
     totais_tendencia = {
         item["lancamento__fatura__competencia"]: item["total"]
         for item in Rateio.objects.filter(
+            lancamento__fatura__workspace=workspace,
             lancamento__fatura__status="confirmada",
             lancamento__fatura__competencia__in=meses_tendencia,
         )
@@ -348,6 +361,7 @@ def dashboard(request):
 
     transacoes_recentes = list(
         Lancamento.objects.filter(
+            fatura__workspace=workspace,
             fatura__status="confirmada",
             fatura__competencia=mes_selecionado,
         )
@@ -356,9 +370,11 @@ def dashboard(request):
         .prefetch_related("rateios__categoria", "rateios__pessoa")
         .order_by("-data", "-id")[:8]
     )
-    tem_confirmadas = Fatura.objects.filter(status="confirmada").exists()
+    tem_confirmadas = Fatura.objects.filter(
+        workspace=workspace, status="confirmada"
+    ).exists()
     tem_confirmada_sem_competencia = Fatura.objects.filter(
-        status="confirmada", competencia=""
+        workspace=workspace, status="confirmada", competencia=""
     ).exists()
     contexto = {
         "faturas": faturas,
@@ -367,7 +383,9 @@ def dashboard(request):
         "por_categoria": por_categoria,
         "por_pessoa": por_pessoa,
         "hoje": timezone.localdate(),
-        "total_faturas": Fatura.objects.exclude(status="duplicada").count(),
+        "total_faturas": Fatura.objects.filter(workspace=workspace)
+        .exclude(status="duplicada")
+        .count(),
         "sem_faturas": sem_faturas,
         "sem_confirmadas": not tem_confirmadas,
         "sem_competencia": tem_confirmada_sem_competencia,
@@ -395,8 +413,11 @@ def dashboard(request):
 
 
 def importar(request):
+    workspace = workspace_atual(request)
     limpar_temporarios_antigos()
-    form = ImportarFaturaForm(request.POST or None, request.FILES or None)
+    form = ImportarFaturaForm(
+        request.POST or None, request.FILES or None, workspace=workspace
+    )
     if request.method == "POST" and form.is_valid():
         pendente_atual = request.session.get(SESSION_PDF_PENDENTE)
         try:
@@ -425,9 +446,11 @@ def importar(request):
                 _remover_arquivo(caminho)
                 return redirect("informar_senha_pdf")
             _descartar_pdf_pendente(request)
-            tentativas_hash, bloqueado = _reservar_tentativa_hash(hash_arquivo)
+            tentativas_hash, bloqueado = _reservar_tentativa_hash(
+                workspace, hash_arquivo
+            )
             if bloqueado or tentativas_hash > MAX_TENTATIVAS_SENHA:
-                _marcar_cooldown_hash(hash_arquivo)
+                _marcar_cooldown_hash(workspace, hash_arquivo)
                 _remover_arquivo(caminho)
                 messages.error(
                     request,
@@ -441,10 +464,11 @@ def importar(request):
                     cartao=form.cleaned_data.get("cartao"),
                     hash_sha256=hash_arquivo,
                     lembrar_senha=form.cleaned_data.get("lembrar_senha", False),
+                    workspace=workspace,
                 )
             except FaturaDuplicada as exc:
                 _remover_arquivo(caminho)
-                _limpar_tentativas_hash(hash_arquivo)
+                _limpar_tentativas_hash(workspace, hash_arquivo)
                 messages.warning(request, str(exc))
                 return redirect("fatura_detalhe", pk=exc.fatura_id)
             except PdfProtegido:
@@ -459,11 +483,11 @@ def importar(request):
                 return redirect("informar_senha_pdf")
             except ErroImportacao as exc:
                 _remover_arquivo(caminho)
-                _limpar_tentativas_hash(hash_arquivo)
+                _limpar_tentativas_hash(workspace, hash_arquivo)
                 messages.error(request, str(exc))
             else:
                 _remover_arquivo(caminho)
-                _limpar_tentativas_hash(hash_arquivo)
+                _limpar_tentativas_hash(workspace, hash_arquivo)
                 messages.success(
                     request,
                     "Fatura importada. Confira os dados e os lançamentos antes de confirmar.",
@@ -472,15 +496,16 @@ def importar(request):
 
     contexto = {
         "form": form,
-        "senhas_salvas": listar_bancos_com_senha(),
-        "faturas_importadas": Fatura.objects.select_related("cartao").order_by(
-            "-criado_em"
-        )[:20],
+        "senhas_salvas": listar_bancos_com_senha(workspace),
+        "faturas_importadas": Fatura.objects.filter(workspace=workspace)
+        .select_related("cartao")
+        .order_by("-criado_em")[:20],
     }
     return render(request, "faturas/importar.html", contexto)
 
 
 def informar_senha_pdf(request):
+    workspace = workspace_atual(request)
     limpar_temporarios_antigos()
     pendente = _obter_pdf_pendente(request)
     if pendente is None:
@@ -495,9 +520,9 @@ def informar_senha_pdf(request):
 
     if request.method == "POST" and form.is_valid():
         hash_arquivo = dados.get("hash_sha256", "")
-        tentativas, bloqueado = _reservar_tentativa_hash(hash_arquivo)
+        tentativas, bloqueado = _reservar_tentativa_hash(workspace, hash_arquivo)
         if bloqueado or tentativas > MAX_TENTATIVAS_SENHA:
-            _marcar_cooldown_hash(hash_arquivo)
+            _marcar_cooldown_hash(workspace, hash_arquivo)
             _descartar_pdf_pendente(request)
             messages.error(
                 request,
@@ -508,7 +533,9 @@ def informar_senha_pdf(request):
         dados["tentativas"] = tentativas
         request.session[SESSION_PDF_PENDENTE] = dados
         cartao = (
-            Cartao.objects.filter(pk=dados.get("cartao_id"), ativo=True).first()
+            Cartao.objects.filter(
+                workspace=workspace, pk=dados.get("cartao_id"), ativo=True
+            ).first()
             if dados.get("cartao_id")
             else None
         )
@@ -519,22 +546,23 @@ def informar_senha_pdf(request):
                 cartao=cartao,
                 hash_sha256=hash_arquivo,
                 lembrar_senha=form.cleaned_data.get("lembrar_senha", False),
+                workspace=workspace,
             )
         except PdfProtegido:
             form.add_error("senha", "Senha incorreta. Confira e tente novamente.")
         except FaturaDuplicada as exc:
             _descartar_pdf_pendente(request)
-            _limpar_tentativas_hash(hash_arquivo)
+            _limpar_tentativas_hash(workspace, hash_arquivo)
             messages.warning(request, str(exc))
             return redirect("fatura_detalhe", pk=exc.fatura_id)
         except ErroImportacao as exc:
             _descartar_pdf_pendente(request)
-            _limpar_tentativas_hash(hash_arquivo)
+            _limpar_tentativas_hash(workspace, hash_arquivo)
             messages.error(request, str(exc))
             return redirect("importar")
         else:
             _descartar_pdf_pendente(request)
-            _limpar_tentativas_hash(hash_arquivo)
+            _limpar_tentativas_hash(workspace, hash_arquivo)
             messages.success(
                 request,
                 "Fatura importada. Confira os dados e os lançamentos antes de confirmar.",
@@ -546,7 +574,9 @@ def informar_senha_pdf(request):
         "form": form,
         "nome_arquivo": dados.get("nome", "PDF"),
         "cartao": (
-            Cartao.objects.filter(pk=dados.get("cartao_id")).first()
+            Cartao.objects.filter(
+                workspace=workspace, pk=dados.get("cartao_id")
+            ).first()
             if dados.get("cartao_id")
             else None
         ),
@@ -565,22 +595,26 @@ def cancelar_senha_pdf(request):
 @require_POST
 def esquecer_senha_banco(request, banco: str):
     nome = dict(Cartao.BANCOS).get(banco, banco)
-    remover_senha_banco(banco)
+    remover_senha_banco(workspace_atual(request), banco)
     messages.info(request, f"Senha salva do {nome} removida.")
     return redirect("importar")
 
 
 @require_POST
 def excluir_fatura(request, pk: int):
-    fatura = get_object_or_404(Fatura, pk=pk)
+    workspace = workspace_atual(request)
+    fatura = get_object_or_404(Fatura, pk=pk, workspace=workspace)
     descricao = f"{fatura.get_banco_display()} {fatura.mes_referencia}"
-    excluir_fatura_service(fatura)
+    excluir_fatura_service(fatura, workspace)
     messages.success(request, f"Fatura {descricao} removida.")
     return redirect("importar")
 
 
 def revisar_fatura(request, pk: int):
-    fatura = get_object_or_404(Fatura.objects.select_related("cartao"), pk=pk)
+    workspace = workspace_atual(request)
+    fatura = get_object_or_404(
+        Fatura.objects.select_related("cartao"), pk=pk, workspace=workspace
+    )
     if fatura.status == "duplicada":
         messages.warning(
             request,
@@ -622,7 +656,7 @@ def revisar_fatura(request, pk: int):
             messages.info(request, "Lançamento removido da fatura.")
             return redirect("revisar_fatura", pk=fatura.pk)
 
-        form = FaturaCabecalhoForm(request.POST, instance=fatura)
+        form = FaturaCabecalhoForm(request.POST, instance=fatura, workspace=workspace)
         if form.is_valid():
             alteradas = Fatura.objects.filter(pk=fatura.pk).exclude(
                 status="duplicada"
@@ -632,7 +666,7 @@ def revisar_fatura(request, pk: int):
             messages.success(request, "Dados da fatura atualizados.")
             return redirect("revisar_fatura", pk=fatura.pk)
     else:
-        form = FaturaCabecalhoForm(instance=fatura)
+        form = FaturaCabecalhoForm(instance=fatura, workspace=workspace)
 
     lancamentos = fatura.lancamentos.all()
     soma_lancamentos = (
@@ -681,7 +715,7 @@ def revisar_fatura(request, pk: int):
 
 @require_GET
 def baixar_fatura(request, pk: int, token: str):
-    fatura = get_object_or_404(Fatura, pk=pk)
+    fatura = get_object_or_404(Fatura, pk=pk, workspace=workspace_atual(request))
     if not hmac.compare_digest(str(fatura.token_arquivo), str(token)):
         raise Http404("Arquivo não encontrado.")
     if not fatura.arquivo:
@@ -705,7 +739,10 @@ def baixar_fatura(request, pk: int, token: str):
 
 
 def fatura_detalhe(request, pk: int):
-    fatura = get_object_or_404(Fatura.objects.select_related("cartao"), pk=pk)
+    workspace = workspace_atual(request)
+    fatura = get_object_or_404(
+        Fatura.objects.select_related("cartao"), pk=pk, workspace=workspace
+    )
     resultado = fatura.resultado_juros()
     projecoes = (
         fatura.projecoes_juros()
@@ -761,8 +798,8 @@ def fatura_detalhe(request, pk: int):
         "lancamentos": fatura.lancamentos.prefetch_related(
             "rateios__categoria", "rateios__pessoa"
         ),
-        "categorias": Categoria.objects.all(),
-        "pessoas": Pessoa.objects.all(),
+        "categorias": Categoria.objects.filter(workspace=workspace),
+        "pessoas": Pessoa.objects.filter(workspace=workspace),
         "por_categoria": por_categoria,
         "por_pessoa": por_pessoa,
         "sem_categoria": sem_categoria,
@@ -780,6 +817,7 @@ def fatura_detalhe(request, pk: int):
 
 
 def _aplicar_categorizacao(request, lancamento: Lancamento, rateio: Rateio | None, mensagem: str):
+    workspace = workspace_atual(request)
     if lancamento.fatura.status == "duplicada":
         messages.error(request, "Não é possível categorizar lançamentos de fatura duplicada.")
         return redirect("fatura_detalhe", pk=lancamento.fatura_id)
@@ -793,10 +831,14 @@ def _aplicar_categorizacao(request, lancamento: Lancamento, rateio: Rateio | Non
         messages.error(request, "Categoria ou pessoa inválida.")
         return redirect("fatura_detalhe", pk=lancamento.fatura_id)
 
-    if categoria_numero and not Categoria.objects.filter(pk=categoria_numero).exists():
+    if categoria_numero and not Categoria.objects.filter(
+        workspace=workspace, pk=categoria_numero
+    ).exists():
         messages.error(request, "A categoria selecionada não existe mais.")
         return redirect("fatura_detalhe", pk=lancamento.fatura_id)
-    if pessoa_numero and not Pessoa.objects.filter(pk=pessoa_numero).exists():
+    if pessoa_numero and not Pessoa.objects.filter(
+        workspace=workspace, pk=pessoa_numero
+    ).exists():
         messages.error(request, "A pessoa selecionada não existe mais.")
         return redirect("fatura_detalhe", pk=lancamento.fatura_id)
 
@@ -818,10 +860,13 @@ def _aplicar_categorizacao(request, lancamento: Lancamento, rateio: Rateio | Non
                 and (categoria_numero or pessoa_numero)
             ):
                 regra = Regra.objects.filter(
-                    tipo="contem", padrao__iexact=lancamento.estabelecimento
+                    workspace=workspace,
+                    tipo="contem",
+                    padrao__iexact=lancamento.estabelecimento,
                 ).first()
                 if regra is None:
                     regra = Regra(
+                        workspace=workspace,
                         tipo="contem",
                         padrao=lancamento.estabelecimento,
                         nome=f"Auto: {lancamento.estabelecimento}",
@@ -856,7 +901,9 @@ def _aplicar_categorizacao(request, lancamento: Lancamento, rateio: Rateio | Non
 @require_POST
 def categorizar_lancamento(request, pk: int):
     lancamento = get_object_or_404(
-        Lancamento.objects.select_related("fatura"), pk=pk
+        Lancamento.objects.select_related("fatura"),
+        pk=pk,
+        fatura__workspace=workspace_atual(request),
     )
     return _aplicar_categorizacao(
         request,
@@ -869,7 +916,9 @@ def categorizar_lancamento(request, pk: int):
 @require_POST
 def categorizar_rateio(request, pk: int):
     rateio = get_object_or_404(
-        Rateio.objects.select_related("lancamento__fatura"), pk=pk
+        Rateio.objects.select_related("lancamento__fatura"),
+        pk=pk,
+        lancamento__fatura__workspace=workspace_atual(request),
     )
     return _aplicar_categorizacao(
         request,
@@ -881,7 +930,7 @@ def categorizar_rateio(request, pk: int):
 
 @require_POST
 def registrar_pagamento(request, pk: int):
-    fatura = get_object_or_404(Fatura, pk=pk)
+    fatura = get_object_or_404(Fatura, pk=pk, workspace=workspace_atual(request))
     if fatura.status == "duplicada":
         messages.error(request, "Não é possível registrar pagamentos em fatura duplicada.")
         return redirect("fatura_detalhe", pk=pk)
@@ -901,7 +950,11 @@ def registrar_pagamento(request, pk: int):
 
 @require_POST
 def excluir_pagamento(request, pk: int):
-    pagamento = get_object_or_404(Pagamento.objects.select_related("fatura"), pk=pk)
+    pagamento = get_object_or_404(
+        Pagamento.objects.select_related("fatura"),
+        pk=pk,
+        fatura__workspace=workspace_atual(request),
+    )
     if pagamento.fatura.status == "duplicada":
         messages.error(request, "Não é possível alterar pagamentos de fatura duplicada.")
         return redirect("fatura_detalhe", pk=pagamento.fatura_id)
@@ -916,7 +969,7 @@ def excluir_pagamento(request, pk: int):
 
 @require_POST
 def reabrir_fatura(request, pk: int):
-    fatura = get_object_or_404(Fatura, pk=pk)
+    fatura = get_object_or_404(Fatura, pk=pk, workspace=workspace_atual(request))
     if fatura.status == "duplicada":
         messages.error(request, "Faturas duplicadas não podem ser reabertas.")
         return redirect("fatura_detalhe", pk=fatura.pk)
@@ -930,8 +983,10 @@ def reabrir_fatura(request, pk: int):
 
 
 def lancamentos(request):
+    workspace = workspace_atual(request)
     consulta = (
-        Lancamento.objects.exclude(fatura__status="duplicada")
+        Lancamento.objects.filter(fatura__workspace=workspace)
+        .exclude(fatura__status="duplicada")
         .select_related("fatura__cartao")
         .prefetch_related("rateios__categoria", "rateios__pessoa")
         .order_by("-data", "-id")
@@ -1042,7 +1097,8 @@ def lancamentos(request):
         lancamento.valor_exibicao = valor_exibido
 
     faturas_disponiveis = list(
-        Fatura.objects.exclude(status="duplicada")
+        Fatura.objects.filter(workspace=workspace)
+        .exclude(status="duplicada")
         .select_related("cartao")
         .order_by("-data_vencimento", "-criado_em")[:50]
     )
@@ -1050,14 +1106,17 @@ def lancamentos(request):
         fatura.pk == fatura_numero for fatura in faturas_disponiveis
     ):
         selecionada = Fatura.objects.filter(
-            pk=fatura_numero, status__in=["revisao", "confirmada"]
+            workspace=workspace,
+            pk=fatura_numero,
+            status__in=["revisao", "confirmada"],
         ).select_related("cartao").first()
         if selecionada is not None:
             faturas_disponiveis.append(selecionada)
 
     competencias_disponiveis = [
         mes
-        for mes in Fatura.objects.exclude(status="duplicada")
+        for mes in Fatura.objects.filter(workspace=workspace)
+        .exclude(status="duplicada")
         .exclude(competencia="")
         .values_list("competencia", flat=True)
         .distinct()
@@ -1080,9 +1139,9 @@ def lancamentos(request):
         "somente_gastos": somente_gastos,
         "erro_filtro": filtro_invalido,
         "tipo": tipo,
-        "categorias": Categoria.objects.all(),
-        "pessoas": Pessoa.objects.all(),
-        "cartoes": Cartao.objects.all(),
+        "categorias": Categoria.objects.filter(workspace=workspace),
+        "pessoas": Pessoa.objects.filter(workspace=workspace),
+        "cartoes": Cartao.objects.filter(workspace=workspace),
         "faturas_disponiveis": faturas_disponiveis,
         "tipos": Lancamento.TIPOS,
         "total": consulta.count(),
@@ -1091,7 +1150,8 @@ def lancamentos(request):
 
 
 def cartoes(request):
-    form = CartaoForm(request.POST or None)
+    workspace = workspace_atual(request)
+    form = CartaoForm(request.POST or None, workspace=workspace)
     if request.method == "POST" and form.is_valid():
         form.save()
         messages.success(request, "Cartão salvo.")
@@ -1099,15 +1159,16 @@ def cartoes(request):
 
     contexto = {
         "form": form,
-        "cartoes": Cartao.objects.select_related("pessoa_padrao").annotate(
-            qtd_faturas=Count("faturas")
-        ),
+        "cartoes": Cartao.objects.filter(workspace=workspace)
+        .select_related("pessoa_padrao")
+        .annotate(qtd_faturas=Count("faturas")),
     }
     return render(request, "faturas/cartoes.html", contexto)
 
 
 def categorias(request):
-    form = CategoriaForm(request.POST or None)
+    workspace = workspace_atual(request)
+    form = CategoriaForm(request.POST or None, workspace=workspace)
     if request.method == "POST" and form.is_valid():
         form.save()
         messages.success(request, "Categoria criada.")
@@ -1115,7 +1176,9 @@ def categorias(request):
 
     contexto = {
         "form": form,
-        "categorias": Categoria.objects.annotate(qtd=Count("rateios")),
+        "categorias": Categoria.objects.filter(workspace=workspace).annotate(
+            qtd=Count("rateios")
+        ),
         "paleta_cores": CORES_PADRAO,
         "rotulo_previa": "Nova categoria",
     }
@@ -1124,7 +1187,9 @@ def categorias(request):
 
 @require_POST
 def excluir_categoria(request, pk: int):
-    categoria = get_object_or_404(Categoria, pk=pk)
+    categoria = get_object_or_404(
+        Categoria, pk=pk, workspace=workspace_atual(request)
+    )
     if categoria.rateios.exists():
         messages.error(
             request,
@@ -1136,10 +1201,12 @@ def excluir_categoria(request, pk: int):
     return redirect("categorias")
 
 
-def _contexto_pessoas(form, pessoa_em_edicao=None):
+def _contexto_pessoas(form, workspace, pessoa_em_edicao=None):
     return {
         "form": form,
-        "pessoas": Pessoa.objects.annotate(qtd=Count("rateios")),
+        "pessoas": Pessoa.objects.filter(workspace=workspace).annotate(
+            qtd=Count("rateios")
+        ),
         "paleta_cores": CORES_PADRAO,
         "pessoa_em_edicao": pessoa_em_edicao,
         "item_em_edicao": pessoa_em_edicao,
@@ -1148,18 +1215,22 @@ def _contexto_pessoas(form, pessoa_em_edicao=None):
 
 
 def pessoas(request):
-    form = PessoaForm(request.POST or None)
+    workspace = workspace_atual(request)
+    form = PessoaForm(request.POST or None, workspace=workspace)
     if request.method == "POST" and form.is_valid():
         form.save()
         messages.success(request, "Pessoa cadastrada.")
         return redirect("pessoas")
 
-    return render(request, "faturas/pessoas.html", _contexto_pessoas(form))
+    return render(
+        request, "faturas/pessoas.html", _contexto_pessoas(form, workspace)
+    )
 
 
 def editar_pessoa(request, pk: int):
-    pessoa = get_object_or_404(Pessoa, pk=pk)
-    form = PessoaForm(request.POST or None, instance=pessoa)
+    workspace = workspace_atual(request)
+    pessoa = get_object_or_404(Pessoa, pk=pk, workspace=workspace)
+    form = PessoaForm(request.POST or None, instance=pessoa, workspace=workspace)
     if request.method == "POST" and form.is_valid():
         form.save()
         messages.success(request, "Pessoa atualizada.")
@@ -1168,13 +1239,13 @@ def editar_pessoa(request, pk: int):
     return render(
         request,
         "faturas/pessoas.html",
-        _contexto_pessoas(form, pessoa_em_edicao=pessoa),
+        _contexto_pessoas(form, workspace, pessoa_em_edicao=pessoa),
     )
 
 
 @require_POST
 def excluir_pessoa(request, pk: int):
-    pessoa = get_object_or_404(Pessoa, pk=pk)
+    pessoa = get_object_or_404(Pessoa, pk=pk, workspace=workspace_atual(request))
     if pessoa.rateios.exists():
         messages.error(
             request,
@@ -1187,7 +1258,8 @@ def excluir_pessoa(request, pk: int):
 
 
 def regras(request):
-    form = RegraForm(request.POST or None)
+    workspace = workspace_atual(request)
+    form = RegraForm(request.POST or None, workspace=workspace)
     if request.method == "POST" and form.is_valid():
         form.save()
         messages.success(request, "Regra salva.")
@@ -1195,14 +1267,16 @@ def regras(request):
 
     contexto = {
         "form": form,
-        "regras": Regra.objects.select_related("categoria", "pessoa", "cartao"),
+        "regras": Regra.objects.filter(workspace=workspace).select_related(
+            "categoria", "pessoa", "cartao"
+        ),
     }
     return render(request, "faturas/regras.html", contexto)
 
 
 @require_POST
 def excluir_regra(request, pk: int):
-    regra = get_object_or_404(Regra, pk=pk)
+    regra = get_object_or_404(Regra, pk=pk, workspace=workspace_atual(request))
     regra.delete()
     messages.info(request, "Regra excluída.")
     return redirect("regras")
@@ -1210,7 +1284,7 @@ def excluir_regra(request, pk: int):
 
 @require_POST
 def aplicar_regras_agora(request):
-    quantidade = aplicar_regras_em_lote()
+    quantidade = aplicar_regras_em_lote(workspace_atual(request))
     if quantidade:
         messages.success(
             request,

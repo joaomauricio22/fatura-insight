@@ -65,7 +65,7 @@ def test_parse_real_itau_2025():
 
 
 @pytest.mark.django_db
-def test_importacao_real_salva_senha_criptografada(tmp_path, settings):
+def test_importacao_real_salva_senha_criptografada(tmp_path, settings, workspace):
     settings.MEDIA_ROOT = tmp_path
     arquivo = SimpleUploadedFile(
         PDF_2026.name,
@@ -73,13 +73,13 @@ def test_importacao_real_salva_senha_criptografada(tmp_path, settings):
         content_type="application/pdf",
     )
 
-    fatura = importar_pdf(arquivo, senha=SENHA, lembrar_senha=True)
+    fatura = importar_pdf(arquivo, senha=SENHA, lembrar_senha=True, workspace=workspace)
 
     assert fatura.banco_detectado == "itau"
     assert fatura.reconciliado
     assert fatura.lancamentos.count() == 8
     assert fatura.secoes_impressas
     assert fatura.avisos_reconciliacao_secoes() == []
-    assert obter_senha_banco("itau") == SENHA
-    registro = SenhaBanco.objects.get(banco="itau")
+    assert obter_senha_banco(workspace, "itau") == SENHA
+    registro = SenhaBanco.objects.get(workspace=workspace, banco="itau")
     assert bytes(registro.senha_criptografada) != SENHA.encode()

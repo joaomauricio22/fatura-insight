@@ -9,3 +9,5 @@ class FaturasConfig(AppConfig):
         from .services.importacao import limpar_temporarios_antigos
 
         limpar_temporarios_antigos()
+
+        from . import signals  # noqa: F401

@@ -7,7 +7,8 @@ from faturas.models import Fatura
 class Command(BaseCommand):
     help = (
         "Resolve hashes duplicados sem excluir dados: mantém o hash em uma "
-        "fatura canônica e marca as demais como duplicadas fora dos totais."
+        "fatura canônica e marca as demais como duplicadas fora dos totais. "
+        "A deduplicação é feita por workspace."
     )
 
     def add_arguments(self, parser):
@@ -31,7 +32,7 @@ class Command(BaseCommand):
 
         duplicados = list(
             Fatura.objects.exclude(hash_sha256="")
-            .values("hash_sha256")
+            .values("workspace_id", "hash_sha256")
             .annotate(total=Count("id"))
             .filter(total__gt=1)
         )
@@ -41,10 +42,15 @@ class Command(BaseCommand):
 
         ajustadas = 0
         for grupo in duplicados:
-            faturas = Fatura.objects.filter(hash_sha256=grupo["hash_sha256"]).order_by(
-                "id"
+            faturas = Fatura.objects.filter(
+                workspace_id=grupo["workspace_id"],
+                hash_sha256=grupo["hash_sha256"],
+            ).order_by("id")
+            canonica = (
+                faturas.last()
+                if options["manter"] == "mais-nova"
+                else faturas.first()
             )
-            canonica = faturas.last() if options["manter"] == "mais-nova" else faturas.first()
             ajustadas += faturas.exclude(pk=canonica.pk).update(
                 hash_sha256="",
                 status="duplicada",
